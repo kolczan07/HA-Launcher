@@ -1,0 +1,87 @@
+package pl.mdinstal.launcher
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Wspólne kolory i klocki interfejsu. */
+object Ui {
+    val ACCENT = Color.parseColor("#F7941D")
+    val ON_ACCENT = Color.parseColor("#14100A")
+    val TEXT = Color.parseColor("#F4F7FB")
+    val MUTED = Color.parseColor("#A9B6C8")
+    val CARD = Color.parseColor("#B3182436")
+    val SHEET = Color.parseColor("#F20E1726")
+
+    fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
+    fun round(context: Context, color: Int, radius: Int = 18) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(context, radius).toFloat()
+    }
+
+    fun pressable(context: Context, color: Int, radius: Int = 18) = RippleDrawable(
+        ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), round(context, color, radius), null
+    )
+
+    fun text(context: Context, value: String, size: Float = 15f, color: Int = TEXT) =
+        TextView(context).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+        }
+
+    /** Przycisk o polu dotyku co najmniej 48 dp. */
+    fun button(context: Context, label: String, accent: Boolean = false, onClick: () -> Unit) =
+        text(context, label, 16f, if (accent) ON_ACCENT else TEXT).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(context, 48)
+            minWidth = dp(context, 48)
+            setPadding(dp(context, 14), 0, dp(context, 14), 0)
+            background = pressable(context, if (accent) ACCENT else Color.parseColor("#332F4058"), 14)
+            setOnClickListener { onClick() }
+        }
+
+    fun column(context: Context) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    fun row(context: Context) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    fun wide(context: Context, top: Int = 0, height: Int = ViewGroup.LayoutParams.WRAP_CONTENT) =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+            .apply { topMargin = dp(context, top) }
+
+    fun stretch() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    /** Ikona aplikacji z podpisem; w doku bez podpisu. */
+    fun appIcon(context: Context, label: Boolean): LinearLayout = column(context).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(0, dp(context, 8), 0, dp(context, 8))
+        addView(ImageView(context).apply { id = R.id.app_icon }, dp(context, 54), dp(context, 54))
+        addView(text(context, "", 12f).apply {
+            id = R.id.app_label
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            setShadowLayer(6f, 0f, 1f, Color.BLACK)
+            visibility = if (label) View.VISIBLE else View.GONE
+        }, wide(context, 4))
+    }
+
+    fun bind(view: View, app: AppItem) {
+        view.findViewById<ImageView>(R.id.app_icon).setImageDrawable(app.icon)
+        view.findViewById<TextView>(R.id.app_label).text = app.label
+        view.contentDescription = app.label
+    }
+}
