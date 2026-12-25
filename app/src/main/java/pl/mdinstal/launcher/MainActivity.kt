@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -13,11 +14,13 @@ import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
@@ -43,6 +46,7 @@ class MainActivity : Activity() {
     private var resize: ResizeOverlay? = null
     private var tiles: List<Tile> = emptyList()
     private var dialog: AlertDialog? = null
+    private var look = 0
 
     /** Trwające przeciąganie. [folder]: numer folderu, z którego pochodzi aplikacja. */
     private class Drag(val item: Item, val view: View, val folder: Int, val fromDrawer: Boolean) {
@@ -74,6 +78,8 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.style(this, home = true)
+        look = Themes.version
         super.onCreate(savedInstanceState)
         widgets = Widgets(this) { item ->
             val placed = board.add(item, workspace.page) != null
@@ -98,6 +104,7 @@ class MainActivity : Activity() {
             hold = { view, item -> startDrag(view, Item(0, Type.APP, key = item.key), fromDrawer = true) },
             editGroup = ::editGroup,
         )
+        drawer.onToggle = ::barIcons
         root = FrameLayout(this).apply {
             addView(desktop)
             addView(folder)
@@ -117,10 +124,10 @@ class MainActivity : Activity() {
 
     private fun buildDesktop() {
         workspace = Workspace(this)
-        workspace.onSwipeUp = { drawer.show() }
-        workspace.onSwipeDown = ::openNotifications
+        workspace.onSwipeUp = { perform(Gesture.UP) }
+        workspace.onSwipeDown = { perform(Gesture.DOWN) }
         workspace.onPage = ::showDots
-        dots = Ui.text(this, "", 12f).apply {
+        dots = Ui.text(this, "", 12f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             setShadowLayer(6f, 0f, 1f, Color.BLACK)
         }
@@ -128,7 +135,10 @@ class MainActivity : Activity() {
             background = Ui.pressable(context, Ui.CARD, 26)
             setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0)
             val size = Ui.dp(context, 22)
-            addView(ImageView(context).apply { setImageResource(R.drawable.ic_search) }, size, size)
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_search)
+                imageTintList = ColorStateList.valueOf(Ui.MUTED)
+            }, size, size)
             addView(Ui.text(context, "Szukaj w telefonie i domu", 15f, Ui.MUTED).apply {
                 setPadding(Ui.dp(context, 12), 0, 0, 0)
             })
@@ -192,12 +202,17 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (look != Themes.version) {
+            // Zmiana motywu w ustawieniach; recreate() dokończy cykl życia za nas
+            root.post { recreate() }
+        }
+        Navigation.sync(this)
         widgets.start()
         app.apps.addListener(onApps)
         app.entities.addListener(onEntities)
         app.ha.addListener(onStatus)
         app.entities.onError = { toast(it) }
-        app.entities.watch("pulpit", board.entityIds())
+        app.watchDesktop()
         app.hold()
         onApps()
     }
@@ -269,6 +284,7 @@ class MainActivity : Activity() {
             desktopMenu()
             true
         }
+        onDoubleTap = { perform(Gesture.DOUBLE) }
     }
 
     private fun layouts() = (0 until workspace.childCount).mapNotNull { workspace.cells(it) } + dock
@@ -304,9 +320,10 @@ class MainActivity : Activity() {
         val view: View = when (item.type) {
             Type.APP -> appView(item)
             Type.FOLDER -> folderView(item)
-            Type.TILE -> Tiles.create(this, item).also { fresh += it }.view.apply {
+            Type.TILE -> Tiles.create(this, item, app.history).also { fresh += it }.view.apply {
                 setOnClickListener { tapTile(item.key) }
             }
+            Type.ROOM -> Tiles.room(this, item).apply { setOnClickListener { openRoom(item) } }
             else -> Tiles.clock(this).apply {
                 setOnClickListener { runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) } }
             }
@@ -318,7 +335,7 @@ class MainActivity : Activity() {
         return view
     }
 
-    private fun appView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK).also { view ->
+    private fun appView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK, wallpaper = true).also { view ->
         val found = app.apps[item.key]
         if (found != null) {
             Ui.bind(view, found)
@@ -330,7 +347,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun folderView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK).also { view ->
+    private fun folderView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK, wallpaper = true).also { view ->
         view.findViewById<ImageView>(R.id.app_icon)
             .setImageDrawable(FolderIcon(item.apps.mapNotNull { app.apps[it]?.icon }))
         view.findViewById<TextView>(R.id.app_label).text = item.name
@@ -369,23 +386,111 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun perform(gesture: Gesture) {
+        val action = app.prefs.gesture(gesture)
+        when {
+            action == GestureAction.DRAWER -> drawer.show()
+            action == GestureAction.SEARCH -> drawer.show(keyboard = true)
+            action == GestureAction.NOTIFICATIONS -> openNotifications()
+            action.startsWith(GestureAction.APP) ->
+                app.apps[action.removePrefix(GestureAction.APP)]?.let(::open) ?: toast("Aplikacja niedostępna")
+            else -> GestureAction.entity(action)?.let(::tapTile)
+        }
+    }
+
+    /** Lista aplikacji zasłania tapetę, więc w jasnym motywie potrzebuje ciemnych ikon paska stanu. */
+    private fun barIcons(overSheet: Boolean) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (overSheet && Ui.light) mask else 0, mask)
+    }
+
+    // Pokoje
+
+    private fun withRooms(done: () -> Unit) {
+        if (app.entities.rooms.isNotEmpty() && app.entities.catalog.isNotEmpty()) {
+            done()
+            return
+        }
+        if (app.ha.status != HaClient.Status.ONLINE) {
+            toast("Brak połączenia z Home Assistant")
+            return
+        }
+        app.entities.loadCatalog { error ->
+            when {
+                isDestroyed -> Unit
+                error != null -> toast("Nie udało się: $error")
+                else -> done()
+            }
+        }
+    }
+
+    private fun pickRoom() = withRooms {
+        val rooms = app.entities.rooms.entries.sortedBy { Search.normalize(it.value) }
+        if (rooms.isEmpty()) {
+            toast("W Home Assistant nie ma jeszcze obszarów")
+            return@withRooms
+        }
+        AlertDialog.Builder(this).setTitle("Dodaj pokój")
+            .setItems(rooms.map { it.value }.toTypedArray()) { _, which ->
+                val room = rooms[which]
+                val item = Item(0, Type.ROOM, key = room.key, name = room.value)
+                if (board.add(item, workspace.page) != null) changed() else toast("Brak miejsca na pulpicie")
+            }
+            .show()
+    }
+
+    private fun openRoom(item: Item) = withRooms {
+        val entities = app.entities.inRoom(item.key)
+        if (entities.isEmpty()) {
+            toast("Pokój nie ma przypisanych urządzeń")
+            return@withRooms
+        }
+        val made = entities.map { rows.create(it.id) }
+        val column = Ui.column(this).apply {
+            val side = Ui.dp(context, 12)
+            setPadding(side, 0, side, 0)
+            made.forEach { addView(it.view, Ui.wide(context, 8)) }
+        }
+        app.entities.watch("pokój", entities.map { it.id }.toSet())
+        showLive(item.name, ScrollView(this).apply { addView(column) }) {
+            made.forEach { row -> row.update(app.entities[row.id] ?: entities.first { it.id == row.id }) }
+        }
+    }
+
+    /** Okno odświeżane przy każdej zmianie stanów. */
+    private fun showLive(title: String?, content: View, update: () -> Unit) {
+        dialog?.dismiss()
+        val listener = Entities.Listener { update() }
+        app.entities.addListener(listener)
+        update()
+        dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(content)
+            .setPositiveButton("Zamknij", null)
+            .setOnDismissListener {
+                app.entities.removeListener(listener)
+                // Następne okno mogło już ustawić swoje encje
+                if (dialog?.isShowing != true) app.entities.watch("pokój", emptySet())
+            }
+            .show()
+    }
+
     /** Okno ze sterowaniem jedną encją. */
     private fun control(id: String) {
         val row = rows.create(id)
-        val listener = Entities.Listener { row.update(app.entities[id]) }
-        app.entities.addListener(listener)
-        row.update(app.entities[id])
-        val box = FrameLayout(this).apply {
+        val extras = app.entities[id]?.let { EntityExtras(this, app).create(it) }
+        val box = Ui.column(this).apply {
             val side = Ui.dp(context, 12)
             setPadding(side, side, side, 0)
             addView(row.view)
+            extras?.let { addView(it.view) }
         }
-        dialog?.dismiss()
-        dialog = AlertDialog.Builder(this)
-            .setView(box)
-            .setPositiveButton("Zamknij", null)
-            .setOnDismissListener { app.entities.removeListener(listener) }
-            .show()
+        showLive(null, ScrollView(this).apply { addView(box) }) {
+            row.update(app.entities[id])
+            extras?.update?.invoke(app.entities[id])
+        }
     }
 
     private fun camera(entity: Entity) {
@@ -588,17 +693,18 @@ class MainActivity : Activity() {
 
     private fun desktopMenu() {
         val options = arrayOf(
-            "Dodaj kafelek z domu", "Dodaj widżet", "Dodaj zegar", "Zmień tapetę",
+            "Dodaj kafelek z domu", "Dodaj pokój", "Dodaj widżet", "Dodaj zegar", "Zmień tapetę",
             "Ustawienia launchera", "Ustawienia telefonu",
         )
         AlertDialog.Builder(this).setItems(options) { _, which ->
             attempt("Menu") {
                 when (which) {
                     0 -> pickTiles()
-                    1 -> pickWidget()
-                    2 -> if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
-                    3 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
-                    4 -> openSettings()
+                    1 -> pickRoom()
+                    2 -> pickWidget()
+                    3 -> if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
+                    4 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
+                    5 -> openSettings()
                     else -> startActivity(Intent(Settings.ACTION_SETTINGS))
                 }
             }

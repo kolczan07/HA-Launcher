@@ -49,9 +49,11 @@ class SelectActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.style(this, home = false)
         super.onCreate(savedInstanceState)
+        val single = intent.getBooleanExtra(SINGLE, false)
         val column = Ui.column(this)
-        column.addView(Ui.text(this, "Dodaj kafelki", 28f), Ui.wide(this, 16))
+        column.addView(Ui.text(this, if (single) "Wybierz element" else "Dodaj kafelki", 28f), Ui.wide(this, 16))
         search = EditText(this).apply {
             hint = "Szukaj"
             setTextColor(Ui.TEXT)
@@ -73,15 +75,16 @@ class SelectActivity : Activity() {
         list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = shown[position].id
+            if (single) {
+                finishWith(listOf(id))
+                return@setOnItemClickListener
+            }
             if (!chosen.remove(id)) chosen.add(id)
             adapter.notifyDataSetChanged()
             showCount()
         }
         column.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        add = Ui.button(this, "", accent = true) {
-            setResult(RESULT_OK, Intent().putExtra(IDS, chosen.toTypedArray()))
-            finish()
-        }
+        add = Ui.button(this, "", accent = true) { finishWith(chosen) }
         column.addView(add, Ui.wide(this, 8).apply { bottomMargin = Ui.dp(this@SelectActivity, 12) })
         SettingsActivity.insets(this, column)
         setContentView(column)
@@ -109,6 +112,11 @@ class SelectActivity : Activity() {
         filter()
     }
 
+    private fun finishWith(ids: Collection<String>) {
+        setResult(RESULT_OK, Intent().putExtra(IDS, ids.toTypedArray()))
+        finish()
+    }
+
     private fun showCount() {
         add.visibility = if (chosen.isEmpty()) View.GONE else View.VISIBLE
         add.text = "Dodaj na pulpit (${chosen.size})"
@@ -125,5 +133,8 @@ class SelectActivity : Activity() {
 
     companion object {
         const val IDS = "ids"
+
+        /** Wybór jednej encji, od razu po dotknięciu. */
+        const val SINGLE = "single"
     }
 }

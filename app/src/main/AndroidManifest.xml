@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Tylko po nadaniu przez ADB: ukrycie przycisków systemowych na HyperOS -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Przesunięcie w dół otwiera powiadomienia -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Launcher musi widzieć wszystkie zainstalowane aplikacje -->
@@ -59,6 +63,19 @@
             android:name=".SelectActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <service
+            android:name=".NavigationService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/navigation_service" />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -6,7 +6,13 @@ Launcher na telefon z Androidem (10+) z panelem Home Assistant.
 - **Przytrzymanie i przeciągnięcie:** układanie; aplikacja na aplikacji tworzy folder
 - **Przytrzymanie bez ruchu:** menu elementu, a na pustym miejscu menu pulpitu
 - **Przesunięcie w górę:** aplikacje z grupami i wyszukiwarką telefonu i domu
-- **Przesunięcie w dół:** powiadomienia
+- **Przesunięcie w dół:** powiadomienia (gesty można zmienić w ustawieniach)
+- **Pokoje:** obszary z Home Assistant otwierane jak folder
+- **Wykresy:** historia czujnika z 24 godzin lub 7 dni
+- **Wygląd:** motywy, kolor akcentu i paczki ikon
+
+Na HyperOS własne gesty nawigacji włącza się w ustawieniach launchera. Ukrycie przycisków systemowych wymaga
+jednorazowo: `adb shell pm grant pl.mdinstal.launcher android.permission.WRITE_SECURE_SETTINGS`
 
 Połączenie z Home Assistant działa tylko przy widocznym launcherze, żeby nie zużywać baterii.
 

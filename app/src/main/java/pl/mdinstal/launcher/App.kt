@@ -15,21 +15,31 @@ class App : Application() {
     lateinit var apps: Apps
         private set
 
+    lateinit var history: History
+        private set
     lateinit var board: Board
         private set
 
     fun saveBoard() {
         prefs.board = board.serialize()
-        entities.watch("pulpit", board.entityIds())
+        watchDesktop()
     }
+
+    /** Encje z kafelków i przypisane do gestów. */
+    fun watchDesktop() = entities.watch(
+        "pulpit", board.entityIds() + Gesture.entries.mapNotNull { GestureAction.entity(prefs.gesture(it)) }
+    )
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         installCrashLogger()
+        Themes.apply(this, prefs)
         ha = HaClient()
         entities = Entities(ha)
-        apps = Apps(this)
+        history = History(ha)
+        ha.addListener { if (it != HaClient.Status.ONLINE) history.reset() }
+        apps = Apps(this, prefs)
         board = Board.parse(prefs.board)
         apps.onRemoved = { name, profile ->
             board.removePackage(name, profile)

@@ -38,6 +38,40 @@ class Prefs(context: Context) {
             put("groups", json.toString())
         }
 
+    var theme: String
+        get() = text("theme")
+        set(value) = put("theme", value)
+
+    var accent: String
+        get() = text("accent")
+        set(value) = put("accent", value)
+
+    /** Pakiet z paczką ikon; pusty: ikony systemowe. */
+    var iconPack: String
+        get() = text("icon_pack")
+        set(value) = put("icon_pack", value)
+
+    fun gesture(gesture: Gesture): String = text("gesture_${gesture.key}").ifEmpty { gesture.default }
+
+    fun setGesture(gesture: Gesture, action: String) = put("gesture_${gesture.key}", action)
+
+    /** Paski gestów z [NavigationService]. */
+    var ownGestures: Boolean
+        get() = store.getBoolean("own_gestures", false)
+        set(value) = store.edit().putBoolean("own_gestures", value).apply()
+
+    /** Wstecz z boków; do wyłączenia, gdy telefon robi to też sam. */
+    var sideGestures: Boolean
+        get() = store.getBoolean("side_gestures", true)
+        set(value) = store.edit().putBoolean("side_gestures", value).apply()
+
+    var hideButtons: Boolean
+        get() = store.getBoolean("hide_buttons", false)
+        set(value) = store.edit().putBoolean("hide_buttons", value).putBoolean("nav_touched", true).apply()
+
+    /** false: ustawienia systemu nigdy nie zmienialiśmy, więc go nie ruszamy. */
+    val navigationTouched: Boolean get() = store.getBoolean("nav_touched", false)
+
     var crashTimes: List<Long>
         get() = text("crash_times").split(',').mapNotNull { it.toLongOrNull() }
         // commit: proces zaraz się zakończy

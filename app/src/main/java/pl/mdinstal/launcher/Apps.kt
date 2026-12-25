@@ -28,7 +28,7 @@ class AppItem(
 )
 
 /** Zainstalowane aplikacje, także z profilu służbowego. Lista odświeża się sama. */
-class Apps(private val context: Context) {
+class Apps(private val context: Context, private val prefs: Prefs) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val users = context.getSystemService(UserManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -79,7 +79,7 @@ class Apps(private val context: Context) {
             .map { it.second }
     }
 
-    private fun reload() {
+    fun reload() {
         worker.execute {
             val list = runCatching { load() }
                 .onFailure { AppLog.add("Aplikacje: ${it.message}") }
@@ -94,6 +94,7 @@ class Apps(private val context: Context) {
 
     private fun load(): List<AppItem> {
         val collator = Collator.getInstance(Locale("pl"))
+        val pack = prefs.iconPack.takeIf { it.isNotEmpty() }?.let { IconPack.load(context, it) }
         return launcherApps.profiles.flatMap { user ->
             val serial = users.getSerialNumberForUser(user)
             // Zablokowany profil może odmówić listy; reszta ma działać dalej
@@ -101,7 +102,9 @@ class Apps(private val context: Context) {
                 AppItem(
                     key = "${info.componentName.flattenToString()}#$serial",
                     label = info.label.toString(),
-                    icon = info.getBadgedIcon(0),
+                    // W profilu służbowym zostaje ikona ze znaczkiem
+                    icon = pack?.takeIf { user == Process.myUserHandle() }?.icon(info.componentName)
+                        ?: info.getBadgedIcon(0),
                     component = info.componentName,
                     user = user,
                 )

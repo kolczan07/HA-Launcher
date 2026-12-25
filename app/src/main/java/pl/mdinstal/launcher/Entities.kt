@@ -29,6 +29,15 @@ class Entities(private val ha: HaClient) {
         private set
     private var subscribed: Set<String> = emptySet()
 
+    /** Obszary HA: identyfikator i nazwa. */
+    var rooms: Map<String, String> = emptyMap()
+        private set
+    private var areas: Map<String, String> = emptyMap()
+
+    /** Encje pokoju: najpierw to, czym się steruje, na końcu czujniki. */
+    fun inRoom(area: String): List<Entity> = catalog.filter { areas[it.id] == area }
+        .sortedBy { EntityRows.ORDER.indexOf(it.domain) }
+
     /** Pokazanie błędu użytkownikowi (ustawia aktywny ekran). */
     var onError: ((String) -> Unit)? = null
 
@@ -62,6 +71,15 @@ class Entities(private val ha: HaClient) {
 
     /** Pobiera listę encji domu; null oznacza powodzenie, inaczej treść błędu. */
     fun loadCatalog(done: (String?) -> Unit) {
+        // Encja bez własnego obszaru należy do obszaru swojego urządzenia
+        val devices = HashMap<String, String>()
+        ha.command(JSONObject().put("type", "config/area_registry/list")) { reply ->
+            if (reply.ok) rooms = objects(reply.result).associate { it.optString("area_id") to it.optString("name") }
+        }
+        ha.command(JSONObject().put("type", "config/device_registry/list")) { reply ->
+            objects(reply.result).filter { !it.isNull("area_id") }
+                .forEach { devices[it.optString("id")] = it.optString("area_id") }
+        }
         ha.command(JSONObject().put("type", "config/entity_registry/list")) { registry ->
             // Ukryte i diagnostyczne encje tylko zaśmiecałyby listę
             val hidden = objects(registry.result)
@@ -69,6 +87,13 @@ class Entities(private val ha: HaClient) {
                 .map { it.optString("entity_id") }
                 .toSet()
             ha.command(JSONObject().put("type", "get_states")) { reply ->
+                if (registry.ok) {
+                    areas = objects(registry.result).mapNotNull { entry ->
+                        val area = if (entry.isNull("area_id")) devices[entry.optString("device_id")]
+                        else entry.optString("area_id")
+                        area?.let { entry.optString("entity_id") to it }
+                    }.toMap()
+                }
                 if (reply.ok) {
                     catalog = objects(reply.result)
                         .map {

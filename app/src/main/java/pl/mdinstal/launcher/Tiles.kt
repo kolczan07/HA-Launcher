@@ -21,7 +21,8 @@ import android.widget.TextView
 class Tile(val id: String, val view: View, val update: (Entity?, Boolean) -> Unit)
 
 object Tiles {
-    fun create(context: Context, item: Item): Tile = if (item.w == 1) small(context, item) else wide(context, item)
+    fun create(context: Context, item: Item, history: History): Tile =
+        if (item.w == 1) small(context, item) else wide(context, item, history)
 
     private fun icon(item: Item) = EntityRows.icon(item.key.substringBefore('.'))
 
@@ -30,7 +31,7 @@ object Tiles {
 
     /** Wygląda jak ikona aplikacji. */
     private fun small(context: Context, item: Item): Tile {
-        val view = Ui.appIcon(context, label = item.page != Board.DOCK)
+        val view = Ui.appIcon(context, label = item.page != Board.DOCK, wallpaper = true)
         val image = view.findViewById<ImageView>(R.id.app_icon)
         val label = view.findViewById<TextView>(R.id.app_label)
         image.setImageResource(icon(item))
@@ -44,7 +45,7 @@ object Tiles {
         }
     }
 
-    private fun wide(context: Context, item: Item): Tile {
+    private fun wide(context: Context, item: Item, history: History): Tile {
         val image = ImageView(context)
         image.setImageResource(icon(item))
         val name = Ui.text(context, "", 14f)
@@ -63,6 +64,12 @@ object Tiles {
             addView(image, LinearLayout.LayoutParams(size, size).apply { marginEnd = Ui.dp(context, 10) })
             addView(texts, Ui.stretch())
         }
+        // Na szerokim kafelku mieści się jeszcze mały wykres
+        val chart = if (item.w >= 3) ChartView(context, small = true) else null
+        chart?.let {
+            it.visibility = View.GONE
+            card.addView(it, LinearLayout.LayoutParams(Ui.dp(context, 110), Ui.dp(context, 40)))
+        }
         val frame = FrameLayout(context).apply {
             val gap = Ui.dp(context, 5)
             setPadding(gap, gap, gap, gap)
@@ -77,6 +84,10 @@ object Tiles {
             detail.text = text
             detail.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
             detail.setTextColor(if (active) Ui.ON_ACCENT else Ui.MUTED)
+            if (chart != null && entity != null && History.charted(entity)) {
+                chart.visibility = View.VISIBLE
+                history.spark(entity) { chart.set(it) }
+            }
             frame.contentDescription = "${name.text}, $text"
             frame.alpha = if (online && entity != null) 1f else 0.5f
         }
@@ -91,6 +102,20 @@ object Tiles {
         }
         return active
     }
+
+    /** Pokój z HA, otwierany jak folder. */
+    fun room(context: Context, item: Item): View =
+        Ui.appIcon(context, label = item.page != Board.DOCK, wallpaper = true).also { view ->
+            val inner = Ui.dp(context, 13)
+            view.findViewById<ImageView>(R.id.app_icon).apply {
+                setImageResource(R.drawable.ic_room)
+                setPadding(inner, inner, inner, inner)
+                background = Ui.round(context, Ui.CARD, 16)
+                imageTintList = ColorStateList.valueOf(Ui.TEXT)
+            }
+            view.findViewById<TextView>(R.id.app_label).text = item.name
+            view.contentDescription = "Pokój ${item.name}"
+        }
 
     fun clock(context: Context): View = Ui.column(context).apply {
         gravity = Gravity.CENTER
@@ -111,7 +136,7 @@ object Tiles {
 
 /** Ikona folderu: do czterech pomniejszonych ikon aplikacji. */
 class FolderIcon(private val icons: List<Drawable>) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CC26344A") }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.CARD }
 
     override fun draw(canvas: Canvas) {
         val size = bounds.width()

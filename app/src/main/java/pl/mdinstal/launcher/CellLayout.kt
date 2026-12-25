@@ -1,19 +1,36 @@
 package pl.mdinstal.launcher
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 
 /** Jedna strona pulpitu albo dok: rozkłada elementy na siatce. */
 class CellLayout(context: Context, val page: Int) : ViewGroup(context) {
     private val rows = Board.rows(page)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55F7941D }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Themes.alpha(Ui.ACCENT, 0x55) }
     private var mark: Rect? = null
 
     private class Params(val item: Item) : LayoutParams(0, 0)
+
+    var onDoubleTap: () -> Unit = {}
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(event: MotionEvent): Boolean {
+            onDoubleTap()
+            return true
+        }
+    }).apply { setIsLongpressEnabled(false) }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        taps.onTouchEvent(event)
+        return super.onTouchEvent(event)
+    }
 
     init {
         setWillNotDraw(false)

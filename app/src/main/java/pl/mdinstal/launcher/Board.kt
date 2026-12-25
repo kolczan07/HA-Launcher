@@ -4,10 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK }
+enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM }
 
 /**
- * Element pulpitu. [key]: aplikacja, encja albo numer widżetu; [apps]: zawartość folderu.
+ * Element pulpitu. [key]: aplikacja, encja, obszar HA albo numer widżetu; [apps]: zawartość folderu.
  * [page] równe [Board.DOCK] oznacza dok.
  */
 data class Item(

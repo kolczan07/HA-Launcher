@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HA Launcher</string>
+    <string name="navigation_description">Gesty nawigacji przy obcym launcherze: Wstecz, Ekran główny i Ostatnie. Usługa nie czyta ekranu.</string>
     <color name="orange">#F7941D</color>
     <color name="background">#0E1726</color>
+    <color name="background_light">#F1F4F8</color>
 
     <style name="Theme.App" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/orange</item>
@@ -11,9 +13,25 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <style name="Theme.App.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/orange</item>
+        <item name="android:windowBackground">@color/background_light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
     <!-- Pulpit pokazuje tapetę telefonu -->
     <style name="Theme.App.Home">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowShowWallpaper">true</item>
+    </style>
+
+    <style name="Theme.App.Home.Light" parent="Theme.App.Light">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

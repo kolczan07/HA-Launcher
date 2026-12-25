@@ -14,12 +14,18 @@ import android.widget.TextView
 
 /** Wspólne kolory i klocki interfejsu. */
 object Ui {
-    val ACCENT = Color.parseColor("#F7941D")
-    val ON_ACCENT = Color.parseColor("#14100A")
-    val TEXT = Color.parseColor("#F4F7FB")
-    val MUTED = Color.parseColor("#A9B6C8")
-    val CARD = Color.parseColor("#B3182436")
-    val SHEET = Color.parseColor("#F20E1726")
+    var ACCENT = Color.parseColor("#F7941D")
+    var ON_ACCENT = Color.parseColor("#14100A")
+    var TEXT = Color.parseColor("#F4F7FB")
+    var MUTED = Color.parseColor("#A9B6C8")
+    var CARD = Color.parseColor("#B3182436")
+    var SHEET = Color.parseColor("#F20E1726")
+
+    /** Jasny motyw: ciemne ikony paska stanu nad jasnym tłem. */
+    var light = false
+
+    /** Tło pól i zwykłych przycisków, czytelne na każdym motywie. */
+    val FIELD: Int get() = Themes.alpha(TEXT, 0x22)
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
@@ -30,7 +36,7 @@ object Ui {
     }
 
     fun pressable(context: Context, color: Int, radius: Int = 18) = RippleDrawable(
-        ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), round(context, color, radius), null
+        ColorStateList.valueOf(Themes.alpha(TEXT, 0x33)), round(context, color, radius), null
     )
 
     fun text(context: Context, value: String, size: Float = 15f, color: Int = TEXT) =
@@ -47,7 +53,7 @@ object Ui {
             minHeight = dp(context, 48)
             minWidth = dp(context, 48)
             setPadding(dp(context, 14), 0, dp(context, 14), 0)
-            background = pressable(context, if (accent) ACCENT else Color.parseColor("#332F4058"), 14)
+            background = pressable(context, if (accent) ACCENT else FIELD, 14)
             setOnClickListener { onClick() }
         }
 
@@ -64,8 +70,8 @@ object Ui {
 
     fun stretch() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
-    /** Ikona aplikacji z podpisem; w doku bez podpisu. */
-    fun appIcon(context: Context, label: Boolean): LinearLayout = column(context).apply {
+    /** Ikona aplikacji z podpisem; w doku bez podpisu. Na tapecie podpis jest zawsze biały. */
+    fun appIcon(context: Context, label: Boolean, wallpaper: Boolean = false): LinearLayout = column(context).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(0, dp(context, 8), 0, dp(context, 8))
         addView(ImageView(context).apply { id = R.id.app_icon }, dp(context, 54), dp(context, 54))
@@ -74,7 +80,10 @@ object Ui {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
-            setShadowLayer(6f, 0f, 1f, Color.BLACK)
+            if (wallpaper) {
+                setTextColor(Color.WHITE)
+                setShadowLayer(6f, 0f, 1f, Color.BLACK)
+            }
             visibility = if (label) View.VISIBLE else View.GONE
         }, wide(context, 4))
     }

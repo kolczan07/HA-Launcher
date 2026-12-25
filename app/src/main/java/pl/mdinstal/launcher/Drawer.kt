@@ -2,7 +2,6 @@ package pl.mdinstal.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -51,7 +50,7 @@ class Drawer(
         setHintTextColor(Ui.MUTED)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        background = Ui.round(context, Color.parseColor("#26FFFFFF"), 26)
+        background = Ui.round(context, Ui.FIELD, 26)
         setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), 0)
     }
 
@@ -93,6 +92,7 @@ class Drawer(
     }
 
     val isOpen: Boolean get() = visibility == View.VISIBLE
+    var onToggle: (Boolean) -> Unit = {}
 
     /** Po zmianie aplikacji albo grup. */
     fun refresh() {
@@ -163,6 +163,7 @@ class Drawer(
             refresh()
             grid.setSelection(0)
             visibility = View.VISIBLE
+            onToggle(true)
             translationY = height * 0.15f
             alpha = 0f
             animate().translationY(0f).alpha(1f).setDuration(180).start()
@@ -180,6 +181,7 @@ class Drawer(
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
         visibility = View.GONE
+        onToggle(false)
         search.setText("")
     }
 
