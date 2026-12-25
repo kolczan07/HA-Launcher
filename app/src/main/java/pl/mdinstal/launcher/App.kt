@@ -15,13 +15,27 @@ class App : Application() {
     lateinit var apps: Apps
         private set
 
+    lateinit var board: Board
+        private set
+
+    fun saveBoard() {
+        prefs.board = board.serialize()
+        entities.watch("pulpit", board.entityIds())
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         installCrashLogger()
         ha = HaClient()
-        entities = Entities(ha, prefs)
+        entities = Entities(ha)
         apps = Apps(this)
+        board = Board.parse(prefs.board)
+        apps.onRemoved = { name, profile ->
+            board.removePackage(name, profile)
+            // Pusty zapis oznacza pierwsze uruchomienie, więc go nie zastępujemy
+            if (prefs.board.isNotEmpty()) saveBoard()
+        }
         apps.start()
         thread(name = "cleanup") { Updater.cleanUp(this) }
     }

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Przesunięcie w dół otwiera powiadomienia -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Launcher musi widzieć wszystkie zainstalowane aplikacje -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

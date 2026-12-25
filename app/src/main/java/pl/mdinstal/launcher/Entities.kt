@@ -7,7 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
 /** Stany wybranych encji na żywo i polecenia do nich. Działa na wątku głównym. */
-class Entities(private val ha: HaClient, private val prefs: Prefs) {
+class Entities(private val ha: HaClient) {
     fun interface Listener {
         fun onEntities()
     }
@@ -22,6 +22,11 @@ class Entities(private val ha: HaClient, private val prefs: Prefs) {
     private val states = HashMap<String, Entity>()
     private val pending = HashMap<String, Pending>()
     private var subscription: HaClient.Subscription? = null
+    private val watched = HashMap<String, Set<String>>()
+
+    /** Encje domu z ostatniego pobrania, do wyszukiwarki i wyboru kafelków. */
+    var catalog: List<Entity> = emptyList()
+        private set
     private var subscribed: Set<String> = emptySet()
 
     /** Pokazanie błędu użytkownikowi (ustawia aktywny ekran). */
@@ -49,8 +54,43 @@ class Entities(private val ha: HaClient, private val prefs: Prefs) {
 
     operator fun get(id: String): Entity? = states[id]
 
-    /** Po zmianie wyboru w ustawieniach. */
-    fun selectionChanged() {
+    /** Encje potrzebne danemu miejscu, np. pulpitowi albo wynikom wyszukiwania. */
+    fun watch(owner: String, ids: Set<String>) {
+        if (ids.isEmpty()) watched.remove(owner) else watched[owner] = ids
+        selectionChanged()
+    }
+
+    /** Pobiera listę encji domu; null oznacza powodzenie, inaczej treść błędu. */
+    fun loadCatalog(done: (String?) -> Unit) {
+        ha.command(JSONObject().put("type", "config/entity_registry/list")) { registry ->
+            // Ukryte i diagnostyczne encje tylko zaśmiecałyby listę
+            val hidden = objects(registry.result)
+                .filter { !it.isNull("hidden_by") || it.optString("entity_category") == "diagnostic" }
+                .map { it.optString("entity_id") }
+                .toSet()
+            ha.command(JSONObject().put("type", "get_states")) { reply ->
+                if (reply.ok) {
+                    catalog = objects(reply.result)
+                        .map {
+                            Entity(
+                                it.optString("entity_id"), it.optString("state"),
+                                it.optJSONObject("attributes") ?: JSONObject(),
+                            )
+                        }
+                        .filter { it.domain in EntityRows.SUPPORTED && it.id !in hidden }
+                        .sortedBy { it.name.lowercase() }
+                }
+                done(if (reply.ok) null else reply.error)
+            }
+        }
+    }
+
+    private fun objects(result: Any?): List<JSONObject> {
+        val array = result as? org.json.JSONArray ?: return emptyList()
+        return (0 until array.length()).map { array.getJSONObject(it) }
+    }
+
+    private fun selectionChanged() {
         if (selected() == subscribed && subscription != null) {
             changed()
         } else {
@@ -59,13 +99,14 @@ class Entities(private val ha: HaClient, private val prefs: Prefs) {
     }
 
     private fun selected(): Set<String> =
-        Group.entries.flatMap { prefs.selection(it) }.toSet()
+        watched.values.flatten().toSet()
 
     private fun subscribe() {
         subscription?.cancel()
         subscription = null
-        states.clear()
         subscribed = selected()
+        // Znane stany zostają na ekranie do nadejścia świeżych
+        states.keys.retainAll(subscribed)
         // Pusta lista oznaczałaby dla HA wszystkie encje
         if (subscribed.isEmpty()) {
             changed()

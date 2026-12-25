@@ -42,14 +42,6 @@ class SettingsActivity : Activity() {
         status = Ui.text(this, "", 14f, Ui.MUTED)
         column.addView(status, Ui.wide(this, 8))
 
-        section(column, "Co pokazywać w panelu domu")
-        Group.entries.forEach { group ->
-            column.addView(
-                Ui.button(this, group.title) { startActivity(SelectActivity.intent(this, group)) },
-                Ui.wide(this, 8),
-            )
-        }
-
         section(column, "Aplikacja")
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         column.addView(Ui.text(this, "Wersja $version", 14f, Ui.MUTED), Ui.wide(this, 4))

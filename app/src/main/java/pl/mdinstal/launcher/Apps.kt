@@ -35,12 +35,18 @@ class Apps(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
+    /** Odinstalowana aplikacja: pakiet i numer profilu. */
+    var onRemoved: (String, Long) -> Unit = { _, _ -> }
+
     var all: List<AppItem> = emptyList()
         private set
     private var byKey: Map<String, AppItem> = emptyMap()
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = reload()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            onRemoved(packageName, users.getSerialNumberForUser(user))
+            reload()
+        }
         override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
         override fun onPackageChanged(packageName: String, user: UserHandle) = reload()
         override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
@@ -60,11 +66,15 @@ class Apps(private val context: Context) {
         listeners.remove(listener)
     }
 
-    operator fun get(key: String): AppItem? = byKey[key]
+    /** Po aktualizacji aplikacja może mieć inną aktywność startową; wtedy szukamy po pakiecie. */
+    operator fun get(key: String): AppItem? = byKey[key] ?: all.firstOrNull {
+        it.key.substringBefore('/') == key.substringBefore('/') &&
+            it.key.substringAfterLast('#') == key.substringAfterLast('#')
+    }
 
     fun search(query: String): List<AppItem> {
         if (query.isBlank()) return all
-        return all.mapNotNull { app -> HomeLayout.rank(app.label, query)?.let { it to app } }
+        return all.mapNotNull { app -> Search.rank(app.label, query)?.let { it to app } }
             .sortedBy { it.first }
             .map { it.second }
     }

@@ -2,10 +2,11 @@
 
 Launcher na telefon z Androidem (10+) z panelem Home Assistant.
 
-- **Pulpit:** zegar, do 20 ikon i dok na 5 aplikacji; działa bez sieci
-- **Przesunięcie w górę:** wszystkie aplikacje z wyszukiwarką
-- **Przesunięcie w lewo:** panel domu (światła, przełączniki, CWU, ogrzewanie, muzyka, domofon i wejścia)
-- **Przytrzymanie:** ikony otwiera jej menu, pustego miejsca otwiera menu pulpitu
+- **Pulpit:** siatka 4×6, do 9 stron, foldery, widżety Androida i kafelki Home Assistant obok ikon
+- **Przytrzymanie i przeciągnięcie:** układanie; aplikacja na aplikacji tworzy folder
+- **Przytrzymanie bez ruchu:** menu elementu, a na pustym miejscu menu pulpitu
+- **Przesunięcie w górę:** aplikacje z grupami i wyszukiwarką telefonu i domu
+- **Przesunięcie w dół:** powiadomienia
 
 Połączenie z Home Assistant działa tylko przy widocznym launcherze, żeby nie zużywać baterii.
 

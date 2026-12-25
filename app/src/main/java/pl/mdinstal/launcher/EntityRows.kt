@@ -4,82 +4,20 @@ import android.app.AlertDialog
 import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
-/** Panel domu: wybrane encje z Home Assistanta, pogrupowane w sekcje. */
-class PanelPage(
-    context: Context,
+/** Wiersze sterowania encjami: w wynikach wyszukiwania i w oknie kafelka. */
+class EntityRows(
+    private val context: Context,
     private val app: App,
-    private val settings: () -> Unit,
     private val camera: (Entity) -> Unit,
-) : LinearLayout(context) {
-    private val status = Ui.text(context, "", 13f, Ui.MUTED)
-    private val content = Ui.column(context)
-    private val rows = ArrayList<Row>()
-    private var built: List<List<String>>? = null
-
+) {
     /** Jeden wiersz; [update] nanosi nowy stan bez budowania widoków od nowa. */
-    private class Row(val id: String, val view: View, val update: (Entity?) -> Unit)
+    class Row(val id: String, val view: View, val update: (Entity?) -> Unit)
 
-    init {
-        orientation = VERTICAL
-        val header = Ui.row(context)
-        val titles = Ui.column(context)
-        titles.addView(Ui.text(context, "Dom", 28f))
-        titles.addView(status)
-        header.addView(titles, Ui.stretch())
-        header.addView(Ui.button(context, "⚙") { settings() }.apply { contentDescription = "Ustawienia" })
-        addView(header, Ui.wide(context, 16))
-        content.setPadding(0, 0, 0, Ui.dp(context, 24))
-        addView(
-            ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                addView(content)
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
-        )
-    }
-
-    fun refresh() {
-        val online = app.ha.status == HaClient.Status.ONLINE
-        status.text = when {
-            !app.prefs.configured -> "Nie skonfigurowano Home Assistant"
-            online -> "Połączono"
-            app.ha.status == HaClient.Status.AUTH_FAILED -> "Token odrzucony, sprawdź ustawienia"
-            app.ha.status == HaClient.Status.CONNECTING -> "Łączenie…"
-            else -> "Brak połączenia, stany mogą być nieaktualne"
-        }
-        val wanted = Group.entries.map { app.prefs.selection(it) }
-        if (wanted != built) build(wanted)
-        content.alpha = if (online || rows.isEmpty()) 1f else 0.5f
-        rows.forEach { it.update(app.entities[it.id]) }
-    }
-
-    private fun build(wanted: List<List<String>>) {
-        built = wanted
-        rows.clear()
-        content.removeAllViews()
-        Group.entries.zip(wanted).filter { it.second.isNotEmpty() }.forEach { (group, ids) ->
-            content.addView(Ui.text(context, group.title, 15f, Ui.MUTED), Ui.wide(context, 18))
-            ids.forEach { id ->
-                val row = create(group, id)
-                rows += row
-                content.addView(row.view, Ui.wide(context, 8))
-            }
-        }
-        if (rows.isEmpty()) {
-            content.addView(
-                Ui.text(context, "Wybierz w ustawieniach, co ma się tu pokazywać.", 16f, Ui.MUTED),
-                Ui.wide(context, 32),
-            )
-            content.addView(Ui.button(context, "Otwórz ustawienia", accent = true) { settings() }, Ui.wide(context, 16))
-        }
-    }
-
-    private fun create(group: Group, id: String): Row {
+    fun create(id: String): Row {
         val name = Ui.text(context, id, 16f)
         val detail = Ui.text(context, "", 13f, Ui.MUTED)
         val line = Ui.row(context)
@@ -99,11 +37,11 @@ class PanelPage(
         }
         val domain = id.substringBefore('.')
         val update: (Entity?) -> Unit = when {
-            group == Group.DOOR -> door(id, line, detail)
+            domain in DOOR -> door(id, line, detail)
             domain == "media_player" -> player(id, line, detail)
             domain == "light" || domain == "switch" || domain == "input_boolean" -> toggle(id, card, line, detail)
-            domain == "sensor" -> { entity -> detail.text = entity?.reading() ?: NONE }
-            else -> target(id, line, detail)
+            domain in TARGET -> target(id, line, detail)
+            else -> { entity -> detail.text = entity?.let { describe(it) } ?: NONE }
         }
         return Row(id, card) { entity ->
             name.text = entity?.name ?: id
@@ -213,7 +151,8 @@ class PanelPage(
         }
         line.addView(button)
         return { entity ->
-            button.isEnabled = entity?.available == true || (domain == "button" && entity?.state == "unknown")
+            // Nieużywany jeszcze przycisk ma stan „unknown”
+            button.isEnabled = entity != null && entity.state != "unavailable"
             button.alpha = if (button.isEnabled) 1f else 0.4f
             detail.text = when {
                 entity == null || !button.isEnabled -> NONE
@@ -224,7 +163,7 @@ class PanelPage(
         }
     }
 
-    private fun confirm(entity: Entity) {
+    fun confirm(entity: Entity) {
         val (service, action) = when (entity.domain) {
             "lock" -> if (entity.state == "locked") "unlock" to "Otworzyć" else "lock" to "Zamknąć"
             "cover" -> if (entity.state == "closed") "open_cover" to "Otworzyć" else "close_cover" to "Zamknąć"
@@ -238,7 +177,59 @@ class PanelPage(
             .show()
     }
 
-    private companion object {
+    companion object {
         const val NONE = "Niedostępne"
+        val TOGGLE = setOf("light", "switch", "input_boolean")
+        val DOOR = setOf("camera", "lock", "button", "input_button", "script", "cover")
+        val TARGET = setOf("climate", "water_heater", "number", "input_number")
+
+        /** Rodzaje encji, które można znaleźć w wyszukiwarce i położyć na pulpicie. */
+        val SUPPORTED = TOGGLE + DOOR + TARGET +
+            setOf("scene", "media_player", "sensor", "binary_sensor", "weather")
+
+        private val STATELESS = setOf("button", "input_button", "scene", "script")
+
+        /** Krótki opis stanu na kafelku. */
+        fun describe(entity: Entity): String {
+            if (entity.domain in STATELESS) return if (entity.state == "unavailable") NONE else ""
+            if (!entity.available) return NONE
+            return when (entity.domain) {
+                "light" -> {
+                    val percent = entity.number("brightness")?.let { Math.round(it / 2.55) }
+                    if (entity.isOn) percent?.let { "$it%" } ?: "Włączone" else "Wyłączone"
+                }
+                "switch", "input_boolean" -> if (entity.isOn) "Włączone" else "Wyłączone"
+                "lock", "cover" -> if (active(entity)) "Otwarte" else "Zamknięte"
+                "camera" -> "Podgląd"
+                "media_player" ->
+                    entity.text("media_title") ?: if (entity.state == "playing") "Gra" else "Zatrzymany"
+                "binary_sensor" -> when (entity.text("device_class")) {
+                    "door", "window", "opening", "garage_door" -> if (entity.isOn) "Otwarte" else "Zamknięte"
+                    "motion", "occupancy" -> if (entity.isOn) "Ruch" else "Brak ruchu"
+                    else -> if (entity.isOn) "Tak" else "Nie"
+                }
+                else -> entity.reading() ?: Format.mode(entity.state)
+            }
+        }
+
+        fun active(entity: Entity): Boolean = when (entity.domain) {
+            "light", "switch", "input_boolean", "binary_sensor" -> entity.isOn
+            "media_player" -> entity.state == "playing"
+            "lock" -> entity.available && entity.state != "locked"
+            "cover" -> entity.available && entity.state != "closed"
+            else -> false
+        }
+
+        fun icon(domain: String): Int = when (domain) {
+            "light" -> R.drawable.ic_bulb
+            "switch", "input_boolean" -> R.drawable.ic_power
+            "climate", "water_heater", "weather" -> R.drawable.ic_thermo
+            "number", "input_number" -> R.drawable.ic_tune
+            "media_player" -> R.drawable.ic_music
+            "camera" -> R.drawable.ic_camera
+            "lock", "cover" -> R.drawable.ic_door
+            "sensor", "binary_sensor" -> R.drawable.ic_gauge
+            else -> R.drawable.ic_play
+        }
     }
 }

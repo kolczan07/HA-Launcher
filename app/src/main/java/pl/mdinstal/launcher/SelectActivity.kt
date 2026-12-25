@@ -1,11 +1,11 @@
 package pl.mdinstal.launcher
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -13,19 +13,23 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** Wybór encji z Home Assistanta dla jednej sekcji panelu. */
+/** Wybór encji, które mają trafić na pulpit jako kafelki. */
 class SelectActivity : Activity() {
     private val app get() = application as App
-    private lateinit var group: Group
     private lateinit var search: EditText
     private lateinit var empty: TextView
-    private var all: List<Entity> = emptyList()
-    private var hidden: Set<String> = emptySet()
+    private lateinit var add: TextView
+    private val chosen = LinkedHashSet<String>()
     private var shown: List<Entity> = emptyList()
-    private val onStatus = HaClient.Listener { if (it == HaClient.Status.ONLINE && all.isEmpty()) load() }
+    private val onStatus = HaClient.Listener {
+        when (it) {
+            HaClient.Status.ONLINE -> load()
+            HaClient.Status.OFFLINE -> empty.text = "Brak połączenia z Home Assistant, próbuję dalej…"
+            HaClient.Status.AUTH_FAILED -> empty.text = "Token odrzucony, sprawdź ustawienia."
+            else -> Unit
+        }
+    }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -34,10 +38,10 @@ class SelectActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val view = (convertView as? TextView) ?: Ui.text(this@SelectActivity, "", 16f).apply {
                 minHeight = Ui.dp(context, 60)
-                gravity = android.view.Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
             }
             val entity = shown[position]
-            val selected = entity.id in app.prefs.selection(group)
+            val selected = entity.id in chosen
             view.text = "${if (selected) "✓  " else ""}${entity.name}\n${entity.id}"
             view.setTextColor(if (selected) Ui.ACCENT else Ui.TEXT)
             return view
@@ -46,9 +50,8 @@ class SelectActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        group = Group.entries.firstOrNull { it.key == intent.getStringExtra(EXTRA) } ?: Group.LIGHTS
         val column = Ui.column(this)
-        column.addView(Ui.text(this, group.title, 28f), Ui.wide(this, 16))
+        column.addView(Ui.text(this, "Dodaj kafelki", 28f), Ui.wide(this, 16))
         search = EditText(this).apply {
             hint = "Szukaj"
             setTextColor(Ui.TEXT)
@@ -70,21 +73,29 @@ class SelectActivity : Activity() {
         list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = shown[position].id
-            val selected = app.prefs.selection(group)
-            app.prefs.setSelection(group, if (id in selected) selected - id else selected + id)
+            if (!chosen.remove(id)) chosen.add(id)
             adapter.notifyDataSetChanged()
+            showCount()
         }
         column.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        add = Ui.button(this, "", accent = true) {
+            setResult(RESULT_OK, Intent().putExtra(IDS, chosen.toTypedArray()))
+            finish()
+        }
+        column.addView(add, Ui.wide(this, 8).apply { bottomMargin = Ui.dp(this@SelectActivity, 12) })
         SettingsActivity.insets(this, column)
         setContentView(column)
+        showCount()
     }
 
     override fun onStart() {
         super.onStart()
         app.ha.addListener(onStatus)
-        empty.text = if (app.prefs.configured) "Łączę z Home Assistant…" else "Najpierw podaj adres i token."
+        empty.text = if (app.prefs.configured) "Łączę z Home Assistant…"
+        else "Najpierw podaj adres i token w ustawieniach launchera."
+        filter()
+        if (app.ha.status == HaClient.Status.ONLINE) load()
         app.hold()
-        if (app.ha.status == HaClient.Status.ONLINE && all.isEmpty()) load()
     }
 
     override fun onStop() {
@@ -93,53 +104,26 @@ class SelectActivity : Activity() {
         super.onStop()
     }
 
-    private fun load() {
-        app.ha.command(JSONObject().put("type", "config/entity_registry/list")) { registry ->
-            // Ukryte i diagnostyczne encje tylko zaśmiecałyby listę
-            hidden = objects(registry.result)
-                .filter { !it.isNull("hidden_by") || it.optString("entity_category") == "diagnostic" }
-                .map { it.optString("entity_id") }
-                .toSet()
-            app.ha.command(JSONObject().put("type", "get_states")) { reply ->
-                if (!reply.ok) {
-                    empty.text = "Nie można pobrać listy: ${reply.error}"
-                    return@command
-                }
-                all = objects(reply.result).map {
-                    Entity(
-                        it.optString("entity_id"), it.optString("state"),
-                        it.optJSONObject("attributes") ?: JSONObject(),
-                    )
-                }
-                empty.text = "Nic nie pasuje"
-                filter()
-            }
-        }
+    private fun load() = app.entities.loadCatalog { error ->
+        empty.text = if (error == null) "Nic nie pasuje" else "Nie można pobrać listy: $error"
+        filter()
     }
 
-    private fun objects(result: Any?): List<JSONObject> {
-        val array = result as? JSONArray ?: return emptyList()
-        return (0 until array.length()).map { array.getJSONObject(it) }
+    private fun showCount() {
+        add.visibility = if (chosen.isEmpty()) View.GONE else View.VISIBLE
+        add.text = "Dodaj na pulpit (${chosen.size})"
     }
 
     private fun filter() {
-        val query = HomeLayout.normalize(search.text.toString())
-        val selected = app.prefs.selection(group)
-        shown = all
-            .filter { it.domain in group.domains && (it.id !in hidden || it.id in selected) }
-            .filter { query.isEmpty() || HomeLayout.normalize(it.name).contains(query) || it.id.contains(query) }
-            .sortedWith(
-                compareBy<Entity> { it.id !in selected }
-                    .thenBy { group.domains.indexOf(it.domain) }
-                    .thenBy { it.name.lowercase() }
-            )
+        val query = Search.normalize(search.text.toString())
+        shown = app.entities.catalog
+            .filter { query.isEmpty() || Search.normalize(it.name).contains(query) || it.id.contains(query) }
+            // Czujników jest zwykle najwięcej, więc trafiają na koniec
+            .sortedBy { it.domain == "sensor" || it.domain == "binary_sensor" }
         adapter.notifyDataSetChanged()
     }
 
     companion object {
-        private const val EXTRA = "group"
-
-        fun intent(context: Context, group: Group): Intent =
-            Intent(context, SelectActivity::class.java).putExtra(EXTRA, group.key)
+        const val IDS = "ids"
     }
 }

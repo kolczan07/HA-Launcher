@@ -1,6 +1,8 @@
 package pl.mdinstal.launcher
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Ustawienia zapisane tylko na tym telefonie. */
 class Prefs(context: Context) {
@@ -16,24 +18,25 @@ class Prefs(context: Context) {
 
     val configured: Boolean get() = haUrl.isNotEmpty() && token.isNotEmpty()
 
-    /** Ikony na pulpicie i w doku, w kolejności wyświetlania. */
-    var home: List<String>
-        get() = HomeLayout.parse(text("home"))
-        set(value) = put("home", HomeLayout.join(value))
+    /** Układ pulpitu zapisany przez [Board]. Pusty: pierwsze uruchomienie. */
+    var board: String
+        get() = text("board")
+        set(value) = put("board", value)
 
-    var dock: List<String>
-        get() = HomeLayout.parse(text("dock"))
-        set(value) = put("dock", HomeLayout.join(value))
-
-    /** false tylko przy pierwszym uruchomieniu: wtedy dok wypełniamy sami. */
-    var dockReady: Boolean
-        get() = store.getBoolean("dock_ready", false)
-        set(value) = store.edit().putBoolean("dock_ready", value).apply()
-
-    fun selection(group: Group): List<String> = HomeLayout.parse(text("selection_${group.key}"))
-
-    fun setSelection(group: Group, ids: List<String>) =
-        put("selection_${group.key}", HomeLayout.join(ids))
+    /** Grupy na liście aplikacji: nazwa i klucze aplikacji. */
+    var groups: Map<String, List<String>>
+        get() {
+            val json = runCatching { JSONObject(text("groups")) }.getOrNull() ?: return emptyMap()
+            return json.keys().asSequence().toList().sorted().associateWith { name ->
+                val keys = json.getJSONArray(name)
+                (0 until keys.length()).map { keys.getString(it) }
+            }
+        }
+        set(value) {
+            val json = JSONObject()
+            value.forEach { (name, keys) -> json.put(name, JSONArray(keys)) }
+            put("groups", json.toString())
+        }
 
     var crashTimes: List<Long>
         get() = text("crash_times").split(',').mapNotNull { it.toLongOrNull() }

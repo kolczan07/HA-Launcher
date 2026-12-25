@@ -1,77 +1,182 @@
 package pl.mdinstal.launcher
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.Settings
+import android.view.DragEvent
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
-/** Ekran główny telefonu: pulpit, panel domu i lista aplikacji. */
+/** Ekran główny telefonu: strony pulpitu, dok, foldery i lista aplikacji. */
 class MainActivity : Activity() {
     private val app get() = application as App
-    private lateinit var home: HomePage
-    private lateinit var panel: PanelPage
-    private lateinit var pages: Pages
+    private val board get() = app.board
+
+    private lateinit var root: FrameLayout
+    private lateinit var desktop: LinearLayout
+    private lateinit var workspace: Workspace
+    private lateinit var dots: TextView
+    private lateinit var dock: CellLayout
+    private lateinit var dropBar: LinearLayout
+    private lateinit var dropRemove: TextView
+    private lateinit var dropUninstall: TextView
+    private lateinit var folder: FolderView
     private lateinit var drawer: Drawer
-    private var cameraDialog: AlertDialog? = null
+    private lateinit var rows: EntityRows
+    private lateinit var widgets: Widgets
+    private var resize: ResizeOverlay? = null
+    private var tiles: List<Tile> = emptyList()
+    private var dialog: AlertDialog? = null
+
+    /** Trwające przeciąganie. [folder]: numer folderu, z którego pochodzi aplikacja. */
+    private class Drag(val item: Item, val view: View, val folder: Int, val fromDrawer: Boolean) {
+        var startX = Float.NaN
+        var startY = 0f
+        var moved = false
+    }
+
+    private var drag: Drag? = null
+    private var edge = 0
+    private val turnPage = object : Runnable {
+        override fun run() {
+            if (edge == 0 || drag == null) return
+            workspace.show(workspace.page + edge)
+            root.postDelayed(this, 900)
+        }
+    }
 
     private val onApps: () -> Unit = {
-        if (!app.prefs.dockReady && app.apps.all.isNotEmpty()) {
-            app.prefs.dock = app.apps.defaultDock()
-            app.prefs.dockReady = true
-        }
-        home.refresh()
+        firstRun()
+        // W trakcie przeciągania pulpit odświeży się po upuszczeniu
+        if (drag == null) render()
         drawer.refresh()
     }
-    private val onEntities = Entities.Listener { panel.refresh() }
-    private val onStatus = HaClient.Listener { panel.refresh() }
+    private val onEntities = Entities.Listener { updateTiles() }
+    private val onStatus = HaClient.Listener { status ->
+        updateTiles()
+        if (status == HaClient.Status.ONLINE) drawer.loadHome()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        home = HomePage(this, app, ::open) { view, item -> menu(view, item, fromHome = true) }
-        panel = PanelPage(this, app, ::openSettings) { entity ->
-            cameraDialog?.dismiss()
-            cameraDialog = CameraDialog.show(this, app, entity)
+        widgets = Widgets(this) { item ->
+            val placed = board.add(item, workspace.page) != null
+            if (placed) changed() else toast("Brak miejsca na pulpicie")
+            placed
         }
-        pages = Pages(this, home, panel)
-        drawer = Drawer(this, app.apps, ::open) { view, item -> menu(view, item, fromHome = false) }
-        home.onDrawer = { drawer.show() }
-        home.setOnLongClickListener {
-            desktopMenu()
-            true
+        widgets.pending = savedInstanceState?.getInt(PENDING) ?: 0
+        rows = EntityRows(this, app, ::camera)
+        buildDesktop()
+        buildDropBar()
+        folder = FolderView(
+            this, app.apps, ::open,
+            hold = { view, item, key -> startDrag(view, Item(0, Type.APP, key = key), folder = item.id) },
+            rename = { item, name ->
+                board.rename(item.id, name)
+                app.saveBoard()
+                if (drag == null) render()
+            },
+        )
+        drawer = Drawer(
+            this, app, rows, ::open,
+            hold = { view, item -> startDrag(view, Item(0, Type.APP, key = item.key), fromDrawer = true) },
+            editGroup = ::editGroup,
+        )
+        root = FrameLayout(this).apply {
+            addView(desktop)
+            addView(folder)
+            addView(drawer)
+            addView(
+                dropBar,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP
+                ),
+            )
+            setOnDragListener { _, event -> onDrag(event) }
         }
-        pages.onSwipeUp = { drawer.show() }
-        // Tapeta zostaje na pulpicie, panel ją przyciemnia
-        panel.setBackgroundColor(Ui.SHEET)
+        applyInsets()
+        setContentView(root)
+        render()
+    }
 
-        val root = FrameLayout(this)
-        root.addView(pages)
-        root.addView(drawer)
-        val side = Ui.dp(this, 16)
+    private fun buildDesktop() {
+        workspace = Workspace(this)
+        workspace.onSwipeUp = { drawer.show() }
+        workspace.onSwipeDown = ::openNotifications
+        workspace.onPage = ::showDots
+        dots = Ui.text(this, "", 12f).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(6f, 0f, 1f, Color.BLACK)
+        }
+        val pill = Ui.row(this).apply {
+            background = Ui.pressable(context, Ui.CARD, 26)
+            setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0)
+            val size = Ui.dp(context, 22)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_search) }, size, size)
+            addView(Ui.text(context, "Szukaj w telefonie i domu", 15f, Ui.MUTED).apply {
+                setPadding(Ui.dp(context, 12), 0, 0, 0)
+            })
+            setOnClickListener { drawer.show(keyboard = true) }
+        }
+        dock = CellLayout(this, Board.DOCK)
+        desktop = Ui.column(this).apply {
+            addView(workspace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(dots, Ui.wide(context, 0, Ui.dp(context, 20)))
+            addView(pill, Ui.wide(context, 2, Ui.dp(context, 48)))
+            addView(dock, Ui.wide(context, 6, Ui.dp(context, 78)))
+        }
+    }
+
+    private fun buildDropBar() {
+        dropRemove = Ui.text(this, "Usuń", 16f).apply { gravity = Gravity.CENTER }
+        dropUninstall = Ui.text(this, "Odinstaluj", 16f).apply { gravity = Gravity.CENTER }
+        dropBar = Ui.row(this).apply {
+            setBackgroundColor(Ui.SHEET)
+            addView(dropRemove, LinearLayout.LayoutParams(0, Ui.dp(context, 64), 1f))
+            addView(dropUninstall, LinearLayout.LayoutParams(0, Ui.dp(context, 64), 1f))
+            // INVISIBLE, żeby pasek miał już rozmiar w chwili rozpoczęcia przeciągania
+            visibility = View.INVISIBLE
+        }
+    }
+
+    private fun applyInsets() {
+        val side = Ui.dp(this, 10)
+        fun apply(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int) {
+            desktop.setPadding(left + side, top, right + side, bottom)
+            folder.setPadding(left + side * 2, top, right + side * 2, maxOf(bottom, keyboard))
+            drawer.setPadding(left + side, top, right + side, maxOf(bottom, keyboard))
+            dropBar.setPadding(left, top, right, 0)
+        }
         root.setOnApplyWindowInsetsListener { _, insets ->
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
-                pad(home, side, bars.left, bars.top, bars.right, bars.bottom)
-                pad(panel, side, bars.left, bars.top, bars.right, bars.bottom)
-                pad(drawer, side, bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard))
+                apply(bars.left, bars.top, bars.right, bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom)
             } else {
                 @Suppress("DEPRECATION")
-                listOf(home, panel, drawer).forEach {
-                    pad(
-                        it, side, insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
-                    )
-                }
+                apply(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom, 0,
+                )
             }
             insets
         }
-        setContentView(root)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
         } else {
             @Suppress("DEPRECATION")
@@ -80,128 +185,596 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pad(view: View, side: Int, left: Int, top: Int, right: Int, bottom: Int) =
-        view.setPadding(left + side, top, right + side, bottom)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(PENDING, widgets.pending)
+    }
 
     override fun onStart() {
         super.onStart()
+        widgets.start()
         app.apps.addListener(onApps)
         app.entities.addListener(onEntities)
         app.ha.addListener(onStatus)
-        app.entities.onError = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
-        onApps()
-        app.entities.selectionChanged()
+        app.entities.onError = { toast(it) }
+        app.entities.watch("pulpit", board.entityIds())
         app.hold()
-        panel.refresh()
+        onApps()
     }
 
     override fun onStop() {
+        widgets.stop()
         app.apps.removeListener(onApps)
         app.entities.removeListener(onEntities)
         app.ha.removeListener(onStatus)
         app.entities.onError = null
-        cameraDialog?.dismiss()
-        cameraDialog = null
+        dialog?.dismiss()
+        dialog = null
         app.release()
         super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Przycisk ekranu głównego zawsze wraca na pulpit
+        // Przycisk ekranu głównego zawsze wraca na pierwszą stronę
+        endResize()
         drawer.hide()
-        pages.show(0)
+        folder.hide()
+        workspace.show(0)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         // Launcher się nie zamyka
-        if (drawer.isOpen) drawer.hide() else pages.show(0)
-    }
-
-    private fun open(item: AppItem) {
-        try {
-            app.apps.open(item)
-            drawer.hide()
-        } catch (error: Exception) {
-            AppLog.add("Aplikacje: ${error.message}")
-            Toast.makeText(this, "Nie można otworzyć: ${item.label}", Toast.LENGTH_LONG).show()
+        when {
+            resize != null -> endResize()
+            drawer.isOpen -> drawer.hide()
+            folder.isOpen -> folder.hide()
+            else -> workspace.show(0)
         }
     }
 
-    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
-
-    private fun desktopMenu() {
-        AlertDialog.Builder(this)
-            .setItems(arrayOf("Zmień tapetę", "Ustawienia launchera", "Ustawienia telefonu")) { _, which ->
-                runCatching {
-                    when (which) {
-                        0 -> startActivity(
-                            Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę")
-                        )
-                        1 -> openSettings()
-                        else -> startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                    }
-                }.onFailure { AppLog.add("Menu: ${it.message}") }
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        when (requestCode) {
+            Widgets.REQUEST_BIND, Widgets.REQUEST_CONFIGURE -> widgets.onResult(requestCode, resultCode == RESULT_OK)
+            REQUEST_TILES -> {
+                val ids = data?.getStringArrayExtra(SelectActivity.IDS) ?: return
+                val added = ids.count { board.add(Item(0, Type.TILE, w = 2, key = it), workspace.page) != null }
+                if (added < ids.size) toast("Zabrakło miejsca, pominięto: ${ids.size - added}")
+                changed()
             }
+        }
+    }
+
+    // Układ pulpitu
+
+    private fun firstRun() {
+        if (app.prefs.board.isNotEmpty() || app.apps.all.isEmpty()) return
+        board.add(Item(0, Type.CLOCK, w = Board.COLS))
+        app.apps.defaultDock().take(Board.COLS).forEachIndexed { index, key ->
+            board.drop(Item(0, Type.APP, key = key), Board.DOCK, index, 0)
+        }
+        app.saveBoard()
+    }
+
+    private fun changed() {
+        board.closeGaps()
+        app.saveBoard()
+        render()
+    }
+
+    private fun page(index: Int) = CellLayout(this, index).apply {
+        setOnLongClickListener {
+            desktopMenu()
+            true
+        }
+    }
+
+    private fun layouts() = (0 until workspace.childCount).mapNotNull { workspace.cells(it) } + dock
+
+    private fun render() {
+        val fresh = ArrayList<Tile>()
+        val pages = board.pageCount
+        while (workspace.childCount > pages) workspace.removeViewAt(workspace.childCount - 1)
+        while (workspace.childCount < pages) workspace.addView(page(workspace.childCount))
+        layouts().forEach { layout ->
+            layout.removeAllViews()
+            board.on(layout.page).forEach { item -> layout.add(create(item, fresh), item) }
+        }
+        tiles = fresh
+        updateTiles()
+        if (workspace.page >= pages) workspace.show(pages - 1, animate = false) else showDots()
+    }
+
+    private fun showDots() {
+        val count = workspace.childCount
+        dots.text = if (count < 2) "" else (0 until count).joinToString("  ") { if (it == workspace.page) "●" else "○" }
+        dots.contentDescription = "Strona ${workspace.page + 1} z $count"
+    }
+
+    private fun updateTiles() {
+        val online = app.ha.status == HaClient.Status.ONLINE
+        tiles.forEach { it.update(app.entities[it.id], online) }
+        drawer.update()
+    }
+
+    private fun create(item: Item, fresh: MutableList<Tile>): View {
+        if (item.type == Type.WIDGET) return widget(item)
+        val view: View = when (item.type) {
+            Type.APP -> appView(item)
+            Type.FOLDER -> folderView(item)
+            Type.TILE -> Tiles.create(this, item).also { fresh += it }.view.apply {
+                setOnClickListener { tapTile(item.key) }
+            }
+            else -> Tiles.clock(this).apply {
+                setOnClickListener { runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) } }
+            }
+        }
+        view.setOnLongClickListener {
+            startDrag(view, item)
+            true
+        }
+        return view
+    }
+
+    private fun appView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK).also { view ->
+        val found = app.apps[item.key]
+        if (found != null) {
+            Ui.bind(view, found)
+            view.setOnClickListener { open(found) }
+        } else if (app.apps.all.isNotEmpty()) {
+            view.findViewById<ImageView>(R.id.app_icon).setImageResource(R.drawable.ic_apps)
+            view.findViewById<TextView>(R.id.app_label).text = "Niedostępna"
+            view.alpha = 0.5f
+        }
+    }
+
+    private fun folderView(item: Item): View = Ui.appIcon(this, label = item.page != Board.DOCK).also { view ->
+        view.findViewById<ImageView>(R.id.app_icon)
+            .setImageDrawable(FolderIcon(item.apps.mapNotNull { app.apps[it]?.icon }))
+        view.findViewById<TextView>(R.id.app_label).text = item.name
+        view.contentDescription = "Folder ${item.name}"
+        view.setOnClickListener { folder.show(item) }
+    }
+
+    private fun widget(item: Item): View {
+        val content = runCatching { widgets.view(item.key.toInt()) }.getOrNull()
+            ?: Ui.text(this, "Widżet niedostępny", 14f, Ui.MUTED).apply {
+                gravity = Gravity.CENTER
+                background = Ui.round(context, Ui.CARD)
+            }
+        return HoldFrame(this) { startDrag(it, item) }.apply { addView(content) }
+    }
+
+    // Kafelki domu
+
+    private fun tapTile(id: String) {
+        val entity = app.entities[id]
+        if (app.ha.status != HaClient.Status.ONLINE || entity == null) {
+            when {
+                !app.prefs.configured -> openSettings()
+                app.ha.status == HaClient.Status.ONLINE -> toast(EntityRows.NONE)
+                else -> toast("Brak połączenia z Home Assistant")
+            }
+            return
+        }
+        when (entity.domain) {
+            in EntityRows.TOGGLE -> if (entity.available) app.entities.toggle(entity) else toast(EntityRows.NONE)
+            "scene" -> app.entities.service("scene", "turn_on", id)
+            "camera" -> camera(entity)
+            in EntityRows.DOOR ->
+                if (entity.state == "unavailable") toast(EntityRows.NONE) else rows.confirm(entity)
+            else -> control(id)
+        }
+    }
+
+    /** Okno ze sterowaniem jedną encją. */
+    private fun control(id: String) {
+        val row = rows.create(id)
+        val listener = Entities.Listener { row.update(app.entities[id]) }
+        app.entities.addListener(listener)
+        row.update(app.entities[id])
+        val box = FrameLayout(this).apply {
+            val side = Ui.dp(context, 12)
+            setPadding(side, side, side, 0)
+            addView(row.view)
+        }
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this)
+            .setView(box)
+            .setPositiveButton("Zamknij", null)
+            .setOnDismissListener { app.entities.removeListener(listener) }
             .show()
     }
 
-    private fun menu(anchor: View, item: AppItem, fromHome: Boolean) {
-        val prefs = app.prefs
+    private fun camera(entity: Entity) {
+        dialog?.dismiss()
+        dialog = CameraDialog.show(this, app, entity)
+    }
+
+    // Przeciąganie
+
+    private fun startDrag(view: View, item: Item, folder: Int = 0, fromDrawer: Boolean = false) {
+        if (drag != null) return
+        val next = Drag(item, view, folder, fromDrawer)
+        drag = next
+        if (!view.startDragAndDrop(null, View.DragShadowBuilder(view), next, 0)) {
+            drag = null
+            menu(next)
+        }
+    }
+
+    private fun onDrag(event: DragEvent): Boolean {
+        val current = drag ?: return false
+        if (event.localState !== current) return false
+        when (event.action) {
+            DragEvent.ACTION_DRAG_LOCATION -> {
+                if (current.startX.isNaN()) {
+                    current.startX = event.x
+                    current.startY = event.y
+                }
+                val distance = hypot(event.x - current.startX, event.y - current.startY)
+                if (!current.moved && distance > Ui.dp(this, 14)) beginMove(current)
+                if (current.moved) hover(current, event)
+            }
+            DragEvent.ACTION_DROP -> if (current.moved) finishDrop(current, event)
+            DragEvent.ACTION_DRAG_ENDED -> {
+                clearMarks()
+                drag = null
+                current.view.alpha = 1f
+                dropBar.visibility = View.INVISIBLE
+                // Przytrzymanie bez ruchu otwiera menu elementu
+                if (current.moved) root.post { changed() } else menu(current)
+            }
+        }
+        return true
+    }
+
+    private fun beginMove(current: Drag) {
+        current.moved = true
+        drawer.hide()
+        folder.hide()
+        current.view.alpha = 0.3f
+        dropUninstall.visibility = if (current.item.type == Type.APP) View.VISIBLE else View.GONE
+        dropRemove.text = if (current.fromDrawer) "Anuluj" else "Usuń"
+        dropBar.visibility = View.VISIBLE
+        // Dodatkowa pusta strona na końcu; znika przy najbliższym odświeżeniu, jeśli nic na nią nie trafi
+        if (workspace.childCount < Board.MAX_PAGES) {
+            workspace.addView(page(workspace.childCount))
+            showDots()
+        }
+    }
+
+    private fun position(view: View): IntArray {
+        val base = IntArray(2).also { root.getLocationInWindow(it) }
+        val at = IntArray(2).also { view.getLocationInWindow(it) }
+        return intArrayOf(at[0] - base[0], at[1] - base[1])
+    }
+
+    private fun over(view: View, event: DragEvent): Boolean {
+        if (!view.isShown) return false
+        val at = position(view)
+        return event.x >= at[0] && event.x < at[0] + view.width && event.y >= at[1] && event.y < at[1] + view.height
+    }
+
+    /** Strona i pole pod palcem; element jest trzymany za środek. */
+    private fun target(item: Item, event: DragEvent): Triple<CellLayout, Int, Int>? {
+        val layout = if (over(dock, event)) dock else workspace.cells(workspace.page) ?: return null
+        val one = layout.cell(0, 0, 1, 1)
+        if (one.isEmpty) return null
+        val at = position(layout)
+        val w = if (layout === dock) 1 else item.w
+        val h = if (layout === dock) 1 else item.h
+        val x = ((event.x - at[0]) / one.width() - w / 2f).roundToInt().coerceIn(0, Board.COLS - w)
+        val y = ((event.y - at[1]) / one.height() - h / 2f).roundToInt().coerceIn(0, Board.rows(layout.page) - h)
+        return Triple(layout, x, y)
+    }
+
+    private fun hover(current: Drag, event: DragEvent) {
+        val remove = over(dropRemove, event)
+        val uninstall = over(dropUninstall, event)
+        dropRemove.setBackgroundColor(if (remove) Ui.ACCENT else 0)
+        dropUninstall.setBackgroundColor(if (uninstall) Ui.ACCENT else 0)
+        val spot = if (remove || uninstall) null else target(current.item, event)
+        val w = if (spot?.first === dock) 1 else current.item.w
+        val h = if (spot?.first === dock) 1 else current.item.h
+        layouts().forEach {
+            it.highlight(if (spot != null && it === spot.first) it.cell(spot.second, spot.third, w, h) else null)
+        }
+        val margin = Ui.dp(this, 26)
+        val side = when {
+            spot == null || spot.first === dock -> 0
+            event.x < margin -> -1
+            event.x > root.width - margin -> 1
+            else -> 0
+        }
+        if (side != edge) {
+            edge = side
+            root.removeCallbacks(turnPage)
+            if (side != 0) root.postDelayed(turnPage, 500)
+        }
+    }
+
+    private fun clearMarks() {
+        edge = 0
+        root.removeCallbacks(turnPage)
+        layouts().forEach { it.highlight(null) }
+        dropRemove.setBackgroundColor(0)
+        dropUninstall.setBackgroundColor(0)
+    }
+
+    /** Zmienia układ; zapis i odświeżenie następują po zakończeniu przeciągania. */
+    private fun finishDrop(current: Drag, event: DragEvent) {
+        val item = current.item
+        if (over(dropUninstall, event)) {
+            app.apps[item.key]?.let(::uninstall)
+            return
+        }
+        if (over(dropRemove, event)) {
+            remove(current)
+            return
+        }
+        val spot = target(item, event) ?: return
+        val before = board.copy()
+        if (current.folder != 0) board.takeOut(current.folder, item.key)
+        if (!board.drop(item, spot.first.page, spot.second, spot.third)) {
+            board.restore(before)
+            toast("Tu się nie zmieści")
+        }
+    }
+
+    private fun remove(current: Drag) {
+        when {
+            current.folder != 0 -> board.takeOut(current.folder, current.item.key)
+            current.fromDrawer -> Unit
+            else -> {
+                board.remove(current.item.id)
+                if (current.item.type == Type.WIDGET) current.item.key.toIntOrNull()?.let(widgets::discard)
+            }
+        }
+    }
+
+    // Menu
+
+    private fun menu(current: Drag) {
+        if (!current.view.isAttachedToWindow) return
+        val item = current.item
         val actions = ArrayList<Pair<String, () -> Unit>>()
-        fun change(block: () -> Unit) {
-            block()
-            home.refresh()
-        }
-        val onDesktop = item.key in prefs.home
-        val inDock = item.key in prefs.dock
-        if (fromHome) {
-            if (inDock && !labelled(anchor)) {
-                actions += "Przesuń w lewo" to { change { prefs.dock = HomeLayout.move(prefs.dock, item.key, -1) } }
-                actions += "Przesuń w prawo" to { change { prefs.dock = HomeLayout.move(prefs.dock, item.key, 1) } }
-            } else if (onDesktop) {
-                actions += "Przesuń wcześniej" to { change { prefs.home = HomeLayout.move(prefs.home, item.key, -1) } }
-                actions += "Przesuń dalej" to { change { prefs.home = HomeLayout.move(prefs.home, item.key, 1) } }
+        if (item.type == Type.TILE) {
+            actions += Pair("Steruj") { control(item.key) }
+            actions += Pair("Zmień nazwę") {
+                ask("Nazwa kafelka", item.name) { name ->
+                    board.rename(item.id, name)
+                    changed()
+                }
             }
         }
-        actions += if (onDesktop) {
-            "Usuń z pulpitu" to { change { prefs.home = prefs.home - item.key } }
+        if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK)) {
+            actions += Pair("Zmień rozmiar") { startResize(item.id) }
+        }
+        if (current.fromDrawer) {
+            actions += Pair("Dodaj na pulpit") {
+                if (board.add(item, workspace.page) != null) {
+                    changed()
+                    toast("Dodano")
+                } else {
+                    toast("Brak miejsca na pulpicie")
+                }
+            }
         } else {
-            "Dodaj na pulpit" to {
-                add(prefs.home, item, HomeLayout.HOME_MAX, "Pulpit jest pełny") { prefs.home = it }
+            actions += Pair(if (current.folder != 0) "Usuń z folderu" else "Usuń z pulpitu") {
+                remove(current)
+                folder.hide()
+                changed()
             }
         }
-        actions += if (inDock) {
-            "Usuń z doku" to { change { prefs.dock = prefs.dock - item.key } }
-        } else {
-            "Dodaj do doku" to {
-                add(prefs.dock, item, HomeLayout.DOCK_MAX, "Dok jest pełny") { prefs.dock = it }
-            }
+        if (item.type == Type.APP) app.apps[item.key]?.let { found ->
+            actions += Pair("Grupy") { chooseGroups(found) }
+            actions += Pair("Informacje o aplikacji") { app.apps.info(found) }
+            actions += Pair("Odinstaluj") { uninstall(found) }
         }
-        actions += "Informacje o aplikacji" to { app.apps.info(item) }
-        actions += "Odinstaluj" to { app.apps.uninstall(this, item) }
-        PopupMenu(this, anchor).apply {
+        PopupMenu(this, current.view).apply {
             actions.forEachIndexed { index, action -> menu.add(0, index, index, action.first) }
             setOnMenuItemClickListener { chosen ->
-                runCatching { actions[chosen.itemId].second() }
-                    .onFailure { AppLog.add("Menu: ${it.message}") }
+                attempt("Menu") { actions[chosen.itemId].second() }
                 true
             }
             show()
         }
     }
 
-    /** Ikony w doku nie mają podpisu. */
-    private fun labelled(view: View) = view.findViewById<View>(R.id.app_label)?.visibility == View.VISIBLE
+    private fun uninstall(item: AppItem) = attempt("Odinstalowanie") { app.apps.uninstall(this, item) }
 
-    private fun add(keys: List<String>, item: AppItem, max: Int, full: String, save: (List<String>) -> Unit) {
-        val next = HomeLayout.add(keys, item.key, max)
-        if (next == null) {
-            Toast.makeText(this, full, Toast.LENGTH_SHORT).show()
-        } else {
-            save(next)
-            home.refresh()
+    private fun desktopMenu() {
+        val options = arrayOf(
+            "Dodaj kafelek z domu", "Dodaj widżet", "Dodaj zegar", "Zmień tapetę",
+            "Ustawienia launchera", "Ustawienia telefonu",
+        )
+        AlertDialog.Builder(this).setItems(options) { _, which ->
+            attempt("Menu") {
+                when (which) {
+                    0 -> pickTiles()
+                    1 -> pickWidget()
+                    2 -> if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
+                    3 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
+                    4 -> openSettings()
+                    else -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickTiles() = startActivityForResult(Intent(this, SelectActivity::class.java), REQUEST_TILES)
+
+    /** Najpierw aplikacja, potem jeden z jej widżetów. */
+    private fun pickWidget() {
+        workspace.cells(0)?.cell(0, 0, 1, 1)?.let { widgets.cell = it.width() to it.height() }
+        val byApp = widgets.providers().groupBy { info ->
+            val name = info.provider.packageName
+            runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(name, 0)).toString()
+            }.getOrDefault(name)
         }
+        val names = byApp.keys.sortedBy { Search.normalize(it) }
+        AlertDialog.Builder(this).setTitle("Dodaj widżet").setItems(names.toTypedArray()) { _, which ->
+            val list = byApp.getValue(names[which])
+            if (list.size == 1) {
+                attempt("Widżet") { widgets.request(list.single()) }
+                return@setItems
+            }
+            AlertDialog.Builder(this).setTitle(names[which])
+                .setItems(list.map { it.loadLabel(packageManager) }.toTypedArray()) { _, one ->
+                    attempt("Widżet") { widgets.request(list[one]) }
+                }
+                .show()
+        }.show()
+    }
+
+    private fun startResize(id: Int) {
+        endResize()
+        val page = board[id]?.page ?: return
+        resize = ResizeOverlay(
+            this,
+            cells = { workspace.cells(page) },
+            item = { board[id] },
+            resize = { x, y, w, h -> resizeTo(id, x, y, w, h) },
+            done = { root.post { endResize() } },
+        ).also { root.addView(it) }
+        toast("Przeciągnij kropki. Dotknij obok, aby skończyć")
+    }
+
+    private fun resizeTo(id: Int, x: Int, y: Int, w: Int, h: Int) {
+        val old = board[id] ?: return
+        if (old.x == x && old.y == y && old.w == w && old.h == h) return
+        if (!board.resize(id, x, y, w, h)) return
+        app.saveBoard()
+        render()
+        if (old.type == Type.WIDGET) {
+            val rect = workspace.cells(old.page)?.cell(x, y, w, h) ?: return
+            attempt("Widżet") { widgets.resized(old.key.toInt(), rect.width(), rect.height()) }
+        }
+    }
+
+    private fun endResize() {
+        resize?.let(root::removeView)
+        resize = null
+    }
+
+    // Grupy na liście aplikacji
+
+    private fun editGroup(name: String?) {
+        if (name == null) {
+            ask("Nowa grupa", "") { fresh ->
+                if (fresh.isNotEmpty() && fresh !in app.prefs.groups) pickApps(fresh)
+            }
+            return
+        }
+        AlertDialog.Builder(this).setTitle(name)
+            .setItems(arrayOf("Wybierz aplikacje", "Zmień nazwę", "Usuń grupę")) { _, which ->
+                val groups = app.prefs.groups
+                when (which) {
+                    0 -> pickApps(name)
+                    1 -> ask("Nazwa grupy", name) { fresh ->
+                        if (fresh.isNotEmpty() && fresh !in groups) {
+                            app.prefs.groups = groups - name + (fresh to groups[name].orEmpty())
+                            drawer.choose(fresh)
+                        }
+                    }
+                    else -> {
+                        app.prefs.groups = groups - name
+                        drawer.refresh()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun pickApps(name: String) {
+        val all = app.apps.all
+        val chosen = app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toMutableSet()
+        AlertDialog.Builder(this).setTitle(name)
+            .setMultiChoiceItems(
+                all.map { it.label }.toTypedArray(), BooleanArray(all.size) { all[it].key in chosen }
+            ) { _, index, on -> if (on) chosen += all[index].key else chosen -= all[index].key }
+            .setPositiveButton("Zapisz") { _, _ ->
+                app.prefs.groups = app.prefs.groups + (name to chosen.toList())
+                drawer.choose(name)
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun chooseGroups(item: AppItem) {
+        val groups = app.prefs.groups
+        val names = groups.keys.toList()
+        if (names.isEmpty()) {
+            toast("Najpierw utwórz grupę na liście aplikacji")
+            return
+        }
+        val on = BooleanArray(names.size) { item.key in groups.getValue(names[it]) }
+        AlertDialog.Builder(this).setTitle(item.label)
+            .setMultiChoiceItems(names.toTypedArray(), on) { _, index, value -> on[index] = value }
+            .setPositiveButton("Zapisz") { _, _ ->
+                app.prefs.groups = names.withIndex().associate { (index, name) ->
+                    val rest = groups.getValue(name) - item.key
+                    name to if (on[index]) rest + item.key else rest
+                }
+                drawer.refresh()
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun ask(title: String, value: String, done: (String) -> Unit) {
+        val field = EditText(this).apply {
+            setText(value)
+            isSingleLine = true
+            setSelection(text.length)
+        }
+        val box = FrameLayout(this).apply {
+            val side = Ui.dp(context, 20)
+            setPadding(side, 0, side, 0)
+            addView(field)
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setPositiveButton("Zapisz") { _, _ -> done(field.text.toString().trim()) }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun open(item: AppItem) = attempt(item.label) {
+        app.apps.open(item)
+        drawer.hide()
+        folder.hide()
+    }
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    /** Android nie ma na to oficjalnej funkcji; gdy telefon odmówi, zostaje wpis w dzienniku. */
+    @SuppressLint("WrongConstant", "PrivateApi")
+    private fun openNotifications() {
+        runCatching {
+            val service = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(service)
+        }.onFailure { AppLog.add("Powiadomienia: $it") }
+    }
+
+    /** Ekran główny nie może paść przez cudzą aplikację. */
+    private fun attempt(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Exception) {
+            AppLog.add("$what: $error")
+            toast("Nie udało się: $what")
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        const val REQUEST_TILES = 10
+        const val PENDING = "widget"
     }
 }

@@ -1,6 +1,8 @@
 package pl.mdinstal.launcher
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -11,16 +13,28 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.GridView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
-/** Lista wszystkich aplikacji z wyszukiwarką. */
+/** Lista aplikacji z grupami i wspólną wyszukiwarką telefonu i domu. */
+@SuppressLint("ViewConstructor")
 class Drawer(
     context: Context,
-    private val apps: Apps,
+    private val app: App,
+    private val rows: EntityRows,
     private val open: (AppItem) -> Unit,
-    private val menu: (View, AppItem) -> Unit,
+    private val hold: (View, AppItem) -> Unit,
+    private val editGroup: (String?) -> Unit,
 ) : LinearLayout(context) {
     private var shown: List<AppItem> = emptyList()
+    private var group: String? = null
+    private var found: List<EntityRows.Row> = emptyList()
+    private val home = Ui.column(context)
+    private val chips = Ui.row(context)
+    private val chipBar = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(chips)
+    }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -31,24 +45,14 @@ class Drawer(
     }
 
     private val search = EditText(context).apply {
-        hint = "Szukaj aplikacji"
+        hint = "Szukaj w telefonie i domu"
         textSize = 17f
         setTextColor(Ui.TEXT)
         setHintTextColor(Ui.MUTED)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        background = Ui.round(context, android.graphics.Color.parseColor("#26FFFFFF"), 26)
+        background = Ui.round(context, Color.parseColor("#26FFFFFF"), 26)
         setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), 0)
-        addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = refresh()
-        })
-        // Enter otwiera pierwszy wynik
-        setOnEditorActionListener { _, _, _ ->
-            shown.firstOrNull()?.takeIf { text.isNotBlank() }?.let(open)
-            true
-        }
     }
 
     private val grid = GridView(context).apply {
@@ -58,7 +62,7 @@ class Drawer(
         setPadding(0, Ui.dp(context, 8), 0, Ui.dp(context, 24))
         setOnItemClickListener { _, _, position, _ -> open(shown[position]) }
         setOnItemLongClickListener { _, view, position, _ ->
-            menu(view, shown[position])
+            hold(view, shown[position])
             true
         }
     }
@@ -69,26 +73,105 @@ class Drawer(
         isClickable = true
         visibility = View.GONE
         addView(search, Ui.wide(context, 12, Ui.dp(context, 52)))
+        addView(chipBar, Ui.wide(context, 10))
+        addView(home, Ui.wide(context))
         addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         grid.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                filter()
+                findHome()
+            }
+        })
+        // Enter otwiera pierwszą aplikację; domem steruje się tylko dotykiem
+        search.setOnEditorActionListener { _, _, _ ->
+            shown.firstOrNull()?.takeIf { search.text.isNotBlank() }?.let(open)
+            true
+        }
     }
 
     val isOpen: Boolean get() = visibility == View.VISIBLE
 
+    /** Po zmianie aplikacji albo grup. */
     fun refresh() {
-        shown = apps.search(search.text.toString())
+        val groups = app.prefs.groups
+        if (group !in groups) group = null
+        chips.removeAllViews()
+        fun chip(label: String, active: Boolean, click: () -> Unit) = Ui.button(context, label, active, click).also {
+            val size = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            size.marginEnd = Ui.dp(context, 8)
+            chips.addView(it, size)
+        }
+        chip("Wszystkie", group == null) { choose(null) }
+        groups.keys.forEach { name ->
+            chip(name, group == name) { choose(name) }.setOnLongClickListener {
+                editGroup(name)
+                true
+            }
+        }
+        chip("+ Grupa", false) { editGroup(null) }
+        filter()
+    }
+
+    fun choose(name: String?) {
+        group = name
+        refresh()
+        grid.setSelection(0)
+    }
+
+    private fun filter() {
+        val query = search.text.toString()
+        chipBar.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
+        // Szukanie zawsze obejmuje wszystkie aplikacje
+        val members = group?.takeIf { query.isBlank() }?.let { name ->
+            app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toSet()
+        }
+        shown = app.apps.search(query).filter { members == null || it.key in members }
         adapter.notifyDataSetChanged()
     }
 
-    fun show() {
-        if (isOpen) return
-        search.setText("")
-        refresh()
-        grid.setSelection(0)
-        visibility = View.VISIBLE
-        translationY = height * 0.15f
-        alpha = 0f
-        animate().translationY(0f).alpha(1f).setDuration(180).start()
+    private fun findHome() {
+        val query = search.text.toString()
+        val ids = if (query.isBlank()) emptyList() else app.entities.catalog
+            .mapNotNull { entity -> Search.rank(entity.name, query)?.let { it to entity.id } }
+            .sortedBy { it.first }
+            .take(LIMIT)
+            .map { it.second }
+        if (ids == found.map { it.id }) return
+        home.removeAllViews()
+        found = ids.map { rows.create(it) }
+        if (ids.isNotEmpty()) home.addView(Ui.text(context, "Dom", 13f, Ui.MUTED), Ui.wide(context, 12))
+        found.forEach { home.addView(it.view, Ui.wide(context, 6)) }
+        app.entities.watch("szukaj", ids.toSet())
+        update()
+    }
+
+    /** Pobiera encje domu, bo ich nazwy i lista mogły się zmienić. */
+    fun loadHome() {
+        if (isOpen && app.ha.status == HaClient.Status.ONLINE) app.entities.loadCatalog { findHome() }
+    }
+
+    /** Świeże stany z HA. */
+    fun update() = found.forEach { row ->
+        row.update(app.entities[row.id] ?: app.entities.catalog.firstOrNull { it.id == row.id })
+    }
+
+    fun show(keyboard: Boolean = false) {
+        if (!isOpen) {
+            refresh()
+            grid.setSelection(0)
+            visibility = View.VISIBLE
+            translationY = height * 0.15f
+            alpha = 0f
+            animate().translationY(0f).alpha(1f).setDuration(180).start()
+            loadHome()
+        }
+        if (keyboard) {
+            search.requestFocus()
+            post { context.getSystemService(InputMethodManager::class.java).showSoftInput(search, 0) }
+        }
     }
 
     fun hide() {
@@ -97,5 +180,11 @@ class Drawer(
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
         visibility = View.GONE
+        search.setText("")
+    }
+
+    private companion object {
+        /** Więcej wierszy zasłoniłoby aplikacje przy otwartej klawiaturze. */
+        const val LIMIT = 3
     }
 }
