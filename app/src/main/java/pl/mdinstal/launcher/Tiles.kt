@@ -1,5 +1,6 @@
 package pl.mdinstal.launcher
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -7,6 +8,7 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -22,85 +24,123 @@ class Tile(val id: String, val view: View, val update: (Entity?, Boolean) -> Uni
 
 object Tiles {
     fun create(context: Context, item: Item, history: History): Tile =
-        if (item.w == 1) small(context, item) else wide(context, item, history)
-
-    private fun icon(item: Item) = EntityRows.icon(item.key.substringBefore('.'))
+        if (item.w == 1) small(context, item) else card(context, item, history)
 
     private fun title(item: Item, entity: Entity?) =
         item.name.ifEmpty { entity?.name ?: item.key.substringAfter('.') }
+
+    private fun state(entity: Entity?, online: Boolean) =
+        entity?.let { EntityRows.describe(it) } ?: if (online) EntityRows.NONE else "Brak połączenia"
+
+    /** Tło, które przy zmianie stanu płynnie przechodzi w nowy kolor. */
+    private class Skin(context: Context, view: View, radius: Int) {
+        private val shape = Ui.round(context, Look.NEUTRAL.background, radius)
+        private var look: Look? = null
+        private var color = Look.NEUTRAL.background
+
+        init {
+            view.background = shape
+        }
+
+        fun set(next: Look) {
+            if (next == look) return
+            val target = next.background
+            if (look == null) {
+                shape.setColor(target)
+            } else {
+                ValueAnimator.ofArgb(color, target).apply {
+                    duration = 260
+                    addUpdateListener { shape.setColor(it.animatedValue as Int) }
+                    start()
+                }
+            }
+            look = next
+            color = target
+        }
+    }
 
     /** Wygląda jak ikona aplikacji. */
     private fun small(context: Context, item: Item): Tile {
         val view = Ui.appIcon(context, label = item.page != Board.DOCK, wallpaper = true)
         val image = view.findViewById<ImageView>(R.id.app_icon)
         val label = view.findViewById<TextView>(R.id.app_label)
-        image.setImageResource(icon(item))
         val inner = Ui.dp(context, 13)
         image.setPadding(inner, inner, inner, inner)
+        val skin = Skin(context, image, 27)
         return Tile(item.key, view) { entity, online ->
-            paint(context, image, image, entity)
+            val look = Look.of(entity)
+            skin.set(look)
+            image.setImageResource(Look.icon(item.key, entity))
+            image.imageTintList = ColorStateList.valueOf(look.text)
             label.text = title(item, entity)
-            view.contentDescription = "${title(item, entity)}, ${entity?.let { EntityRows.describe(it) } ?: ""}"
-            view.alpha = if (online && entity != null) 1f else 0.5f
+            view.contentDescription = "${label.text}, ${state(entity, online)}"
+            view.alpha = if (online && entity != null) 1f else 0.6f
         }
     }
 
-    private fun wide(context: Context, item: Item, history: History): Tile {
-        val image = ImageView(context)
-        image.setImageResource(icon(item))
-        val name = Ui.text(context, "", 14f)
-        val detail = Ui.text(context, "", 12f, Ui.MUTED)
+    /** Kolorowa karta: niska układa się w poziomie, wysoka w pionie z dużą wartością. */
+    private fun card(context: Context, item: Item, history: History): Tile {
+        val tall = item.h > 1
+        val image = ImageView(context).apply {
+            val inner = Ui.dp(context, 8)
+            setPadding(inner, inner, inner, inner)
+        }
+        val name = Ui.text(context, "", if (tall) 15f else 14f)
+        val detail = Ui.text(context, "", if (tall) 24f else 13f)
         listOf(name, detail).forEach {
             it.maxLines = 1
             it.ellipsize = TextUtils.TruncateAt.END
+            it.includeFontPadding = false
         }
+        name.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val texts = Ui.column(context).apply {
             addView(name)
-            addView(detail)
+            addView(detail, Ui.wide(context, 3))
         }
-        val card = Ui.row(context).apply {
-            setPadding(Ui.dp(context, 12), Ui.dp(context, 6), Ui.dp(context, 10), Ui.dp(context, 6))
-            val size = Ui.dp(context, 24)
-            addView(image, LinearLayout.LayoutParams(size, size).apply { marginEnd = Ui.dp(context, 10) })
-            addView(texts, Ui.stretch())
+        val chart = if (tall || item.w >= 3) ChartView(context, small = true) else null
+        chart?.visibility = View.GONE
+        val size = Ui.dp(context, 38)
+        val card = if (tall) Ui.column(context) else Ui.row(context)
+        val side = Ui.dp(context, if (tall) 14 else 10)
+        card.setPadding(side, side, side, side)
+        card.addView(image, LinearLayout.LayoutParams(size, size).apply { if (!tall) marginEnd = Ui.dp(context, 10) })
+        if (tall) {
+            // Wykres wypełnia środek, a bez niego to samo miejsce zostaje puste
+            card.addView(FrameLayout(context).apply { chart?.let(::addView) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            card.addView(texts, Ui.wide(context, 4))
+        } else {
+            card.addView(texts, Ui.stretch())
+            chart?.let { card.addView(it, LinearLayout.LayoutParams(Ui.dp(context, 104), Ui.dp(context, 40))) }
         }
-        // Na szerokim kafelku mieści się jeszcze mały wykres
-        val chart = if (item.w >= 3) ChartView(context, small = true) else null
-        chart?.let {
-            it.visibility = View.GONE
-            card.addView(it, LinearLayout.LayoutParams(Ui.dp(context, 110), Ui.dp(context, 40)))
-        }
+        val skin = Skin(context, card, 24)
         val frame = FrameLayout(context).apply {
             val gap = Ui.dp(context, 5)
             setPadding(gap, gap, gap, gap)
             addView(card)
         }
         return Tile(item.key, frame) { entity, online ->
-            val active = paint(context, card, image, entity)
-            val text = entity?.let { EntityRows.describe(it) }
-                ?: if (online) EntityRows.NONE else "Brak połączenia"
+            val look = Look.of(entity)
+            val text = state(entity, online)
+            skin.set(look)
+            image.setImageResource(Look.icon(item.key, entity))
+            image.imageTintList = ColorStateList.valueOf(look.text)
+            if (image.tag != look) {
+                image.tag = look
+                image.background = Ui.round(context, Themes.alpha(look.text, 0x22), 19)
+            }
             name.text = title(item, entity)
-            name.setTextColor(if (active) Ui.ON_ACCENT else Ui.TEXT)
+            name.setTextColor(look.text)
             detail.text = text
             detail.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-            detail.setTextColor(if (active) Ui.ON_ACCENT else Ui.MUTED)
+            detail.setTextColor(if (tall) look.text else Themes.alpha(look.text, 0xCC))
             if (chart != null && entity != null && History.charted(entity)) {
                 chart.visibility = View.VISIBLE
-                history.spark(entity) { chart.set(it) }
+                history.spark(entity) { chart.set(it, look.text) }
             }
             frame.contentDescription = "${name.text}, $text"
-            frame.alpha = if (online && entity != null) 1f else 0.5f
+            frame.alpha = if (online && entity != null) 1f else 0.6f
         }
-    }
-
-    private fun paint(context: Context, card: View, image: ImageView, entity: Entity?): Boolean {
-        val active = entity != null && EntityRows.active(entity)
-        if (card.tag != active) {
-            card.tag = active
-            card.background = Ui.round(context, if (active) Ui.ACCENT else Ui.CARD, 16)
-            image.imageTintList = ColorStateList.valueOf(if (active) Ui.ON_ACCENT else Ui.TEXT)
-        }
-        return active
     }
 
     /** Pokój z HA, otwierany jak folder. */
@@ -110,7 +150,7 @@ object Tiles {
             view.findViewById<ImageView>(R.id.app_icon).apply {
                 setImageResource(R.drawable.ic_room)
                 setPadding(inner, inner, inner, inner)
-                background = Ui.round(context, Ui.CARD, 16)
+                background = Ui.round(context, Ui.CARD, 27)
                 imageTintList = ColorStateList.valueOf(Ui.TEXT)
             }
             view.findViewById<TextView>(R.id.app_label).text = item.name

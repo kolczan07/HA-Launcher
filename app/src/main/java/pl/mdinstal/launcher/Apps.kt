@@ -95,6 +95,8 @@ class Apps(private val context: Context, private val prefs: Prefs) {
     private fun load(): List<AppItem> {
         val collator = Collator.getInstance(Locale("pl"))
         val pack = prefs.iconPack.takeIf { it.isNotEmpty() }?.let { IconPack.load(context, it) }
+        val shape = IconShape.of(prefs)
+        val size = Ui.dp(context, 60)
         return launcherApps.profiles.flatMap { user ->
             val serial = users.getSerialNumberForUser(user)
             // Zablokowany profil może odmówić listy; reszta ma działać dalej
@@ -102,9 +104,10 @@ class Apps(private val context: Context, private val prefs: Prefs) {
                 AppItem(
                     key = "${info.componentName.flattenToString()}#$serial",
                     label = info.label.toString(),
-                    // W profilu służbowym zostaje ikona ze znaczkiem
-                    icon = pack?.takeIf { user == Process.myUserHandle() }?.icon(info.componentName)
-                        ?: info.getBadgedIcon(0),
+                    icon = pack?.icon(info.componentName)?.let { context.packageManager.getUserBadgedIcon(it, user) }
+                        ?: context.packageManager.getUserBadgedIcon(
+                            shape.apply(context.resources, info.getIcon(0) ?: info.getBadgedIcon(0), size), user
+                        ),
                     component = info.componentName,
                     user = user,
                 )

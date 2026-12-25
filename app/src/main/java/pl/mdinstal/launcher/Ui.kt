@@ -1,5 +1,8 @@
 package pl.mdinstal.launcher
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.StateListAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -52,10 +55,36 @@ object Ui {
             gravity = Gravity.CENTER
             minHeight = dp(context, 48)
             minWidth = dp(context, 48)
-            setPadding(dp(context, 14), 0, dp(context, 14), 0)
-            background = pressable(context, if (accent) ACCENT else FIELD, 14)
+            setPadding(dp(context, 18), 0, dp(context, 18), 0)
+            background = pressable(context, if (accent) ACCENT else FIELD, 24)
             setOnClickListener { onClick() }
         }
+
+    /** Okrągły przycisk z ikoną, 48 dp. */
+    fun iconButton(context: Context, icon: Int, label: String, accent: Boolean = false, onClick: () -> Unit) =
+        ImageView(context).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(if (accent) ON_ACCENT else TEXT)
+            val inner = dp(context, 12)
+            setPadding(inner, inner, inner, inner)
+            background = pressable(context, if (accent) ACCENT else FIELD, 24)
+            contentDescription = label
+            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply { marginStart = dp(context, 6) }
+            press(this)
+            setOnClickListener { onClick() }
+        }
+
+    /** Lekkie wciśnięcie pod palcem. */
+    fun press(view: View) {
+        fun scale(to: Float) = AnimatorSet().apply {
+            playTogether(ObjectAnimator.ofFloat(view, View.SCALE_X, to), ObjectAnimator.ofFloat(view, View.SCALE_Y, to))
+            duration = 110
+        }
+        view.stateListAnimator = StateListAnimator().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), scale(0.94f))
+            addState(intArrayOf(), scale(1f))
+        }
+    }
 
     fun column(context: Context) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 

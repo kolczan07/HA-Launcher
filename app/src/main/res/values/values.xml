@@ -3,8 +3,8 @@
     <string name="app_name">HA Launcher</string>
     <string name="navigation_description">Gesty nawigacji przy obcym launcherze: Wstecz, Ekran główny i Ostatnie. Usługa nie czyta ekranu.</string>
     <color name="orange">#F7941D</color>
-    <color name="background">#0E1726</color>
-    <color name="background_light">#F1F4F8</color>
+    <color name="background">#10151D</color>
+    <color name="background_light">#EDF1F6</color>
 
     <style name="Theme.App" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/orange</item>

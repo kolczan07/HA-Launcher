@@ -2,7 +2,6 @@ package pl.mdinstal.launcher
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -15,12 +14,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
@@ -45,7 +41,7 @@ class MainActivity : Activity() {
     private lateinit var widgets: Widgets
     private var resize: ResizeOverlay? = null
     private var tiles: List<Tile> = emptyList()
-    private var dialog: AlertDialog? = null
+    private var dialog: Sheet? = null
     private var look = 0
 
     /** Trwające przeciąganie. [folder]: numer folderu, z którego pochodzi aplikacja. */
@@ -223,7 +219,7 @@ class MainActivity : Activity() {
         app.entities.removeListener(onEntities)
         app.ha.removeListener(onStatus)
         app.entities.onError = null
-        dialog?.dismiss()
+        dialog?.closeNow()
         dialog = null
         app.release()
         super.onStop()
@@ -328,6 +324,7 @@ class MainActivity : Activity() {
                 setOnClickListener { runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) } }
             }
         }
+        Ui.press(view)
         view.setOnLongClickListener {
             startDrag(view, item)
             true
@@ -341,7 +338,10 @@ class MainActivity : Activity() {
             Ui.bind(view, found)
             view.setOnClickListener { open(found) }
         } else if (app.apps.all.isNotEmpty()) {
-            view.findViewById<ImageView>(R.id.app_icon).setImageResource(R.drawable.ic_apps)
+            view.findViewById<ImageView>(R.id.app_icon).apply {
+                setImageResource(R.drawable.ic_apps)
+                imageTintList = ColorStateList.valueOf(Color.WHITE)
+            }
             view.findViewById<TextView>(R.id.app_label).text = "Niedostępna"
             view.alpha = 0.5f
         }
@@ -432,13 +432,12 @@ class MainActivity : Activity() {
             toast("W Home Assistant nie ma jeszcze obszarów")
             return@withRooms
         }
-        AlertDialog.Builder(this).setTitle("Dodaj pokój")
-            .setItems(rooms.map { it.value }.toTypedArray()) { _, which ->
-                val room = rooms[which]
+        Sheet.menu(this, "Dodaj pokój", rooms.map { room ->
+            Sheet.Action(R.drawable.ic_room, room.value) {
                 val item = Item(0, Type.ROOM, key = room.key, name = room.value)
                 if (board.add(item, workspace.page) != null) changed() else toast("Brak miejsca na pulpicie")
             }
-            .show()
+        })
     }
 
     private fun openRoom(item: Item) = withRooms {
@@ -449,12 +448,10 @@ class MainActivity : Activity() {
         }
         val made = entities.map { rows.create(it.id) }
         val column = Ui.column(this).apply {
-            val side = Ui.dp(context, 12)
-            setPadding(side, 0, side, 0)
             made.forEach { addView(it.view, Ui.wide(context, 8)) }
         }
         app.entities.watch("pokój", entities.map { it.id }.toSet())
-        showLive(item.name, ScrollView(this).apply { addView(column) }) {
+        showLive(item.name, column) {
             made.forEach { row -> row.update(app.entities[row.id] ?: entities.first { it.id == row.id }) }
         }
     }
@@ -465,16 +462,14 @@ class MainActivity : Activity() {
         val listener = Entities.Listener { update() }
         app.entities.addListener(listener)
         update()
-        dialog = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(content)
-            .setPositiveButton("Zamknij", null)
-            .setOnDismissListener {
-                app.entities.removeListener(listener)
-                // Następne okno mogło już ustawić swoje encje
-                if (dialog?.isShowing != true) app.entities.watch("pokój", emptySet())
-            }
-            .show()
+        val sheet = Sheet(this, title, content)
+        dialog = sheet
+        sheet.setOnDismissListener {
+            app.entities.removeListener(listener)
+            // Następne okno mogło już ustawić swoje encje
+            if (dialog === sheet || dialog == null) app.entities.watch("pokój", emptySet())
+        }
+        sheet.show()
     }
 
     /** Okno ze sterowaniem jedną encją. */
@@ -482,12 +477,10 @@ class MainActivity : Activity() {
         val row = rows.create(id)
         val extras = app.entities[id]?.let { EntityExtras(this, app).create(it) }
         val box = Ui.column(this).apply {
-            val side = Ui.dp(context, 12)
-            setPadding(side, side, side, 0)
             addView(row.view)
             extras?.let { addView(it.view) }
         }
-        showLive(null, ScrollView(this).apply { addView(box) }) {
+        showLive(null, box) {
             row.update(app.entities[id])
             extras?.update?.invoke(app.entities[id])
         }
@@ -643,12 +636,11 @@ class MainActivity : Activity() {
     // Menu
 
     private fun menu(current: Drag) {
-        if (!current.view.isAttachedToWindow) return
         val item = current.item
-        val actions = ArrayList<Pair<String, () -> Unit>>()
+        val actions = ArrayList<Sheet.Action>()
         if (item.type == Type.TILE) {
-            actions += Pair("Steruj") { control(item.key) }
-            actions += Pair("Zmień nazwę") {
+            actions += Sheet.Action(R.drawable.ic_tune, "Steruj") { control(item.key) }
+            actions += Sheet.Action(R.drawable.ic_edit, "Zmień nazwę") {
                 ask("Nazwa kafelka", item.name) { name ->
                     board.rename(item.id, name)
                     changed()
@@ -656,10 +648,10 @@ class MainActivity : Activity() {
             }
         }
         if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK)) {
-            actions += Pair("Zmień rozmiar") { startResize(item.id) }
+            actions += Sheet.Action(R.drawable.ic_resize, "Zmień rozmiar") { startResize(item.id) }
         }
         if (current.fromDrawer) {
-            actions += Pair("Dodaj na pulpit") {
+            actions += Sheet.Action(R.drawable.ic_plus, "Dodaj na pulpit") {
                 if (board.add(item, workspace.page) != null) {
                     changed()
                     toast("Dodano")
@@ -668,47 +660,47 @@ class MainActivity : Activity() {
                 }
             }
         } else {
-            actions += Pair(if (current.folder != 0) "Usuń z folderu" else "Usuń z pulpitu") {
+            actions += Sheet.Action(R.drawable.ic_minus, if (current.folder != 0) "Usuń z folderu" else "Usuń z pulpitu") {
                 remove(current)
                 folder.hide()
                 changed()
             }
         }
         if (item.type == Type.APP) app.apps[item.key]?.let { found ->
-            actions += Pair("Grupy") { chooseGroups(found) }
-            actions += Pair("Informacje o aplikacji") { app.apps.info(found) }
-            actions += Pair("Odinstaluj") { uninstall(found) }
+            actions += Sheet.Action(R.drawable.ic_folder, "Grupy") { chooseGroups(found) }
+            actions += Sheet.Action(R.drawable.ic_info, "Informacje o aplikacji") { app.apps.info(found) }
+            actions += Sheet.Action(R.drawable.ic_delete, "Odinstaluj") { uninstall(found) }
         }
-        PopupMenu(this, current.view).apply {
-            actions.forEachIndexed { index, action -> menu.add(0, index, index, action.first) }
-            setOnMenuItemClickListener { chosen ->
-                attempt("Menu") { actions[chosen.itemId].second() }
-                true
-            }
-            show()
+        val title = when (item.type) {
+            Type.APP -> app.apps[item.key]?.label
+            Type.TILE -> item.name.ifEmpty { app.entities[item.key]?.name ?: item.key }
+            Type.WIDGET -> "Widżet"
+            Type.CLOCK -> "Zegar"
+            else -> item.name
         }
+        Sheet.menu(this, title, actions.map { Sheet.Action(it.icon, it.label) { attempt("Menu", it.run) } })
     }
 
     private fun uninstall(item: AppItem) = attempt("Odinstalowanie") { app.apps.uninstall(this, item) }
 
     private fun desktopMenu() {
-        val options = arrayOf(
-            "Dodaj kafelek z domu", "Dodaj pokój", "Dodaj widżet", "Dodaj zegar", "Zmień tapetę",
-            "Ustawienia launchera", "Ustawienia telefonu",
+        fun action(icon: Int, label: String, run: () -> Unit) = Sheet.Action(icon, label) { attempt(label, run) }
+        Sheet.menu(
+            this, "Pulpit",
+            listOf(
+                action(R.drawable.ic_bulb, "Dodaj kafelek z domu", ::pickTiles),
+                action(R.drawable.ic_room, "Dodaj pokój", ::pickRoom),
+                action(R.drawable.ic_widgets, "Dodaj widżet", ::pickWidget),
+                action(R.drawable.ic_clock, "Dodaj zegar") {
+                    if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
+                },
+                action(R.drawable.ic_image, "Zmień tapetę") {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
+                },
+                action(R.drawable.ic_cog, "Ustawienia launchera", ::openSettings),
+                action(R.drawable.ic_tune, "Ustawienia telefonu") { startActivity(Intent(Settings.ACTION_SETTINGS)) },
+            ),
         )
-        AlertDialog.Builder(this).setItems(options) { _, which ->
-            attempt("Menu") {
-                when (which) {
-                    0 -> pickTiles()
-                    1 -> pickRoom()
-                    2 -> pickWidget()
-                    3 -> if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
-                    4 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
-                    5 -> openSettings()
-                    else -> startActivity(Intent(Settings.ACTION_SETTINGS))
-                }
-            }
-        }.show()
     }
 
     @Suppress("DEPRECATION")
@@ -724,18 +716,20 @@ class MainActivity : Activity() {
             }.getOrDefault(name)
         }
         val names = byApp.keys.sortedBy { Search.normalize(it) }
-        AlertDialog.Builder(this).setTitle("Dodaj widżet").setItems(names.toTypedArray()) { _, which ->
-            val list = byApp.getValue(names[which])
-            if (list.size == 1) {
-                attempt("Widżet") { widgets.request(list.single()) }
-                return@setItems
-            }
-            AlertDialog.Builder(this).setTitle(names[which])
-                .setItems(list.map { it.loadLabel(packageManager) }.toTypedArray()) { _, one ->
-                    attempt("Widżet") { widgets.request(list[one]) }
+        Sheet.menu(this, "Dodaj widżet", names.map { name ->
+            val list = byApp.getValue(name)
+            Sheet.Action(R.drawable.ic_widgets, if (list.size == 1) name else "$name (${list.size})") {
+                if (list.size == 1) {
+                    attempt("Widżet") { widgets.request(list.single()) }
+                } else {
+                    Sheet.menu(this, name, list.map { info ->
+                        Sheet.Action(R.drawable.ic_widgets, info.loadLabel(packageManager)) {
+                            attempt("Widżet") { widgets.request(info) }
+                        }
+                    })
                 }
-                .show()
-        }.show()
+            }
+        })
     }
 
     private fun startResize(id: Int) {
@@ -777,39 +771,32 @@ class MainActivity : Activity() {
             }
             return
         }
-        AlertDialog.Builder(this).setTitle(name)
-            .setItems(arrayOf("Wybierz aplikacje", "Zmień nazwę", "Usuń grupę")) { _, which ->
-                val groups = app.prefs.groups
-                when (which) {
-                    0 -> pickApps(name)
-                    1 -> ask("Nazwa grupy", name) { fresh ->
-                        if (fresh.isNotEmpty() && fresh !in groups) {
-                            app.prefs.groups = groups - name + (fresh to groups[name].orEmpty())
-                            drawer.choose(fresh)
-                        }
-                    }
-                    else -> {
-                        app.prefs.groups = groups - name
-                        drawer.refresh()
+        val groups = app.prefs.groups
+        Sheet.menu(this, name, listOf(
+            Sheet.Action(R.drawable.ic_apps, "Wybierz aplikacje") { pickApps(name) },
+            Sheet.Action(R.drawable.ic_edit, "Zmień nazwę") {
+                ask("Nazwa grupy", name) { fresh ->
+                    if (fresh.isNotEmpty() && fresh !in groups) {
+                        app.prefs.groups = groups - name + (fresh to groups[name].orEmpty())
+                        drawer.choose(fresh)
                     }
                 }
-            }
-            .show()
+            },
+            Sheet.Action(R.drawable.ic_delete, "Usuń grupę") {
+                app.prefs.groups = groups - name
+                drawer.refresh()
+            },
+        ))
     }
 
     private fun pickApps(name: String) {
         val all = app.apps.all
-        val chosen = app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toMutableSet()
-        AlertDialog.Builder(this).setTitle(name)
-            .setMultiChoiceItems(
-                all.map { it.label }.toTypedArray(), BooleanArray(all.size) { all[it].key in chosen }
-            ) { _, index, on -> if (on) chosen += all[index].key else chosen -= all[index].key }
-            .setPositiveButton("Zapisz") { _, _ ->
-                app.prefs.groups = app.prefs.groups + (name to chosen.toList())
-                drawer.choose(name)
-            }
-            .setNegativeButton("Anuluj", null)
-            .show()
+        val chosen = app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toSet()
+        val on = BooleanArray(all.size) { all[it].key in chosen }
+        Sheet.multi(this, name, all.map { it.label }, on) {
+            app.prefs.groups = app.prefs.groups + (name to all.filterIndexed { index, _ -> on[index] }.map { it.key })
+            drawer.choose(name)
+        }
     }
 
     private fun chooseGroups(item: AppItem) {
@@ -820,35 +807,16 @@ class MainActivity : Activity() {
             return
         }
         val on = BooleanArray(names.size) { item.key in groups.getValue(names[it]) }
-        AlertDialog.Builder(this).setTitle(item.label)
-            .setMultiChoiceItems(names.toTypedArray(), on) { _, index, value -> on[index] = value }
-            .setPositiveButton("Zapisz") { _, _ ->
-                app.prefs.groups = names.withIndex().associate { (index, name) ->
-                    val rest = groups.getValue(name) - item.key
-                    name to if (on[index]) rest + item.key else rest
-                }
-                drawer.refresh()
+        Sheet.multi(this, item.label, names, on) {
+            app.prefs.groups = names.withIndex().associate { (index, name) ->
+                val rest = groups.getValue(name) - item.key
+                name to if (on[index]) rest + item.key else rest
             }
-            .setNegativeButton("Anuluj", null)
-            .show()
+            drawer.refresh()
+        }
     }
 
-    private fun ask(title: String, value: String, done: (String) -> Unit) {
-        val field = EditText(this).apply {
-            setText(value)
-            isSingleLine = true
-            setSelection(text.length)
-        }
-        val box = FrameLayout(this).apply {
-            val side = Ui.dp(context, 20)
-            setPadding(side, 0, side, 0)
-            addView(field)
-        }
-        AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("Zapisz") { _, _ -> done(field.text.toString().trim()) }
-            .setNegativeButton("Anuluj", null)
-            .show()
-    }
+    private fun ask(title: String, value: String, done: (String) -> Unit) = Sheet.ask(this, title, value, done)
 
     private fun open(item: AppItem) = attempt(item.label) {
         app.apps.open(item)

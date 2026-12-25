@@ -22,3 +22,5 @@ GitHub Actions buduje APK po każdym pushu na `main`. Do stałego podpisu potrze
 `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` i `KEY_PASSWORD`. Tag `v*` tworzy wydanie.
 
 Kod połączenia i aktualizacji pochodzi z MD-HomeAssistant.
+
+Ikony interfejsu: Material Design Icons (Pictogrammers), Apache 2.0.

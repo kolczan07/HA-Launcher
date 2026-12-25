@@ -1,10 +1,9 @@
 package pl.mdinstal.launcher
 
-import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONObject
@@ -30,8 +29,8 @@ class EntityRows(
             Ui.stretch(),
         )
         val card = Ui.column(context).apply {
-            background = Ui.round(context, Ui.CARD)
-            minimumHeight = Ui.dp(context, 64)
+            background = Ui.round(context, if (Ui.light) Ui.CARD else Ui.FIELD, 22)
+            minimumHeight = Ui.dp(context, 68)
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(context, 16), Ui.dp(context, 8), Ui.dp(context, 12), Ui.dp(context, 8))
             addView(line)
@@ -61,51 +60,28 @@ class EntityRows(
             app.entities[id]?.let { app.entities.toggle(it) }
         }
         line.addView(switch)
-        val dimmer = SeekBar(context).apply {
-            min = 1
-            max = 100
-            visibility = View.GONE
-            contentDescription = "Jasność"
-        }
-        var dragging = false
-        dimmer.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) detail.text = "$value%"
-            }
-
-            override fun onStartTrackingTouch(bar: SeekBar) {
-                dragging = true
-            }
-
-            override fun onStopTrackingTouch(bar: SeekBar) {
-                dragging = false
-                app.entities.setBrightness(id, bar.progress)
-            }
-        })
-        card.addView(dimmer, Ui.wide(context, 0, Ui.dp(context, 44)))
+        switch.thumbTintList = tint(Ui.ACCENT, Ui.MUTED)
+        switch.trackTintList = tint(Ui.ACCENT, Ui.MUTED)
+        val dimmer = LevelSlider(context, R.drawable.ic_brightness, "Jasność", 1, 100) { app.entities.setBrightness(id, it) }
+        dimmer.visibility = View.GONE
+        card.addView(dimmer, Ui.wide(context, 8, Ui.dp(context, 56)).apply { bottomMargin = Ui.dp(context, 4) })
         return { entity ->
             val on = entity?.isOn == true
             switch.isChecked = on
             switch.isEnabled = entity?.available == true
             dimmer.visibility = if (on && entity?.dimmable == true) View.VISIBLE else View.GONE
-            if (!dragging) {
-                val percent = entity?.number("brightness")?.let { Math.round(it / 2.55).toInt().coerceIn(1, 100) }
-                percent?.let { dimmer.progress = it }
-                detail.text = when {
-                    entity == null || !entity.available -> NONE
-                    on && percent != null -> "$percent%"
-                    on -> "Włączone"
-                    else -> "Wyłączone"
-                }
-            }
+            entity?.number("brightness")?.let { dimmer.set(Math.round(it / 2.55).toInt().coerceIn(1, 100)) }
+            detail.text = entity?.let { describe(it) } ?: NONE
         }
     }
 
+    private fun tint(on: Int, off: Int) = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(on, off)
+    )
+
     private fun target(id: String, line: LinearLayout, detail: TextView): (Entity?) -> Unit {
-        val minus = Ui.button(context, "−") { app.entities.adjust(id, -1) }
-        val plus = Ui.button(context, "+") { app.entities.adjust(id, 1) }
-        minus.contentDescription = "Zmniejsz"
-        plus.contentDescription = "Zwiększ"
+        val minus = Ui.iconButton(context, R.drawable.ic_minus, "Zmniejsz") { app.entities.adjust(id, -1) }
+        val plus = Ui.iconButton(context, R.drawable.ic_plus, "Zwiększ") { app.entities.adjust(id, 1) }
         val value = Ui.text(context, "", 17f).apply {
             gravity = android.view.Gravity.CENTER
             minWidth = Ui.dp(context, 72)
@@ -129,13 +105,13 @@ class EntityRows(
 
     private fun player(id: String, line: LinearLayout, detail: TextView): (Entity?) -> Unit {
         fun send(service: String) = app.entities.service("media_player", service, id)
-        val play = Ui.button(context, "▶") { send("media_play_pause") }
-        line.addView(Ui.button(context, "⏮") { send("media_previous_track") }.apply { contentDescription = "Poprzedni" })
+        val play = Ui.iconButton(context, R.drawable.ic_play, "Odtwarzaj", accent = true) { send("media_play_pause") }
+        line.addView(Ui.iconButton(context, R.drawable.ic_previous, "Poprzedni") { send("media_previous_track") })
         line.addView(play)
-        line.addView(Ui.button(context, "⏭") { send("media_next_track") }.apply { contentDescription = "Następny" })
+        line.addView(Ui.iconButton(context, R.drawable.ic_next, "Następny") { send("media_next_track") })
         return { entity ->
             val playing = entity?.state == "playing"
-            play.text = if (playing) "⏸" else "▶"
+            play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             play.contentDescription = if (playing) "Pauza" else "Odtwarzaj"
             detail.text = when {
                 entity == null || !entity.available -> NONE
@@ -179,34 +155,15 @@ class EntityRows(
                 ask("$question: ${entity.name}?") { app.entities.service("cover", service, id) }
             }
         }
-        val open = Ui.button(context, "▲") { send("open_cover", "Otworzyć") }
-        val stop = Ui.button(context, "■") { send("stop_cover", "") }
-        val close = Ui.button(context, "▼") { send("close_cover", "Zamknąć") }
-        open.contentDescription = "Otwórz"
-        stop.contentDescription = "Stop"
-        close.contentDescription = "Zamknij"
+        val open = Ui.iconButton(context, R.drawable.ic_up, "Otwórz") { send("open_cover", "Otworzyć") }
+        val stop = Ui.iconButton(context, R.drawable.ic_stop, "Stop") { send("stop_cover", "") }
+        val close = Ui.iconButton(context, R.drawable.ic_down, "Zamknij") { send("close_cover", "Zamknąć") }
         listOf(open, stop, close).forEach(line::addView)
-        val slider = SeekBar(context).apply {
-            max = 100
-            visibility = View.GONE
-            contentDescription = "Pozycja"
+        val slider = LevelSlider(context, R.drawable.ic_shade_open, "Pozycja", 0, 100) {
+            app.entities.service("cover", "set_cover_position", id, JSONObject().put("position", it))
         }
-        var dragging = false
-        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) detail.text = "$value%"
-            }
-
-            override fun onStartTrackingTouch(bar: SeekBar) {
-                dragging = true
-            }
-
-            override fun onStopTrackingTouch(bar: SeekBar) {
-                dragging = false
-                app.entities.service("cover", "set_cover_position", id, JSONObject().put("position", bar.progress))
-            }
-        })
-        card.addView(slider, Ui.wide(context, 0, Ui.dp(context, 44)))
+        slider.visibility = View.GONE
+        card.addView(slider, Ui.wide(context, 8, Ui.dp(context, 56)).apply { bottomMargin = Ui.dp(context, 4) })
         return { entity ->
             val ready = entity?.available == true
             listOf(open, stop, close).forEach {
@@ -215,12 +172,10 @@ class EntityRows(
             }
             // Bit 4 oznacza ustawianie pozycji; bramy suwakiem nie ruszamy
             val features = entity?.number("supported_features")?.toInt() ?: 0
-            val sliding = ready && entity != null && features and 4 != 0 && isShade(entity)
+            val sliding = ready && features and 4 != 0 && isShade(entity)
             slider.visibility = if (sliding) View.VISIBLE else View.GONE
-            if (!dragging) {
-                entity?.number("current_position")?.let { slider.progress = it.toInt() }
-                detail.text = entity?.let { describe(it) } ?: NONE
-            }
+            entity?.number("current_position")?.let { slider.set(it.toInt()) }
+            detail.text = entity?.let { describe(it) } ?: NONE
         }
     }
 
@@ -233,13 +188,7 @@ class EntityRows(
         ask("$action: ${entity.name}?") { app.entities.service(entity.domain, service, entity.id) }
     }
 
-    private fun ask(question: String, yes: () -> Unit) {
-        AlertDialog.Builder(context)
-            .setTitle(question)
-            .setPositiveButton("Tak") { _, _ -> yes() }
-            .setNegativeButton("Anuluj", null)
-            .show()
-    }
+    private fun ask(question: String, yes: () -> Unit) = Sheet.message(context, question, null, "Tak", yes)
 
     companion object {
         const val NONE = "Niedostępne"
@@ -302,18 +251,6 @@ class EntityRows(
             "lock" -> entity.available && entity.state != "locked"
             "cover" -> entity.available && entity.state != "closed"
             else -> false
-        }
-
-        fun icon(domain: String): Int = when (domain) {
-            "light" -> R.drawable.ic_bulb
-            "switch", "input_boolean" -> R.drawable.ic_power
-            "climate", "water_heater", "weather" -> R.drawable.ic_thermo
-            "number", "input_number" -> R.drawable.ic_tune
-            "media_player" -> R.drawable.ic_music
-            "camera" -> R.drawable.ic_camera
-            "lock", "cover" -> R.drawable.ic_door
-            "sensor", "binary_sensor" -> R.drawable.ic_gauge
-            else -> R.drawable.ic_play
         }
     }
 }

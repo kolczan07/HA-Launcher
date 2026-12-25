@@ -1,7 +1,6 @@
 package pl.mdinstal.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.BitmapFactory
 import android.widget.ImageView
 import java.net.HttpURLConnection
@@ -10,16 +9,12 @@ import kotlin.concurrent.thread
 
 /** Podgląd kamery: kolejne zdjęcia z Home Assistanta, dopóki okno jest otwarte. */
 object CameraDialog {
-    fun show(activity: Activity, app: App, entity: Entity): AlertDialog {
+    fun show(activity: Activity, app: App, entity: Entity): Sheet {
         val image = ImageView(activity).apply {
             adjustViewBounds = true
             minimumHeight = Ui.dp(activity, 200)
         }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(entity.name)
-            .setView(image)
-            .setPositiveButton("Zamknij", null)
-            .create()
+        val dialog = Sheet(activity, entity.name, image)
         val url = "${app.prefs.haUrl}/api/camera_proxy/${entity.id}"
         val token = app.prefs.token
         dialog.show()
@@ -42,7 +37,7 @@ object CameraDialog {
                     if (bitmap != null) activity.runOnUiThread { image.setImageBitmap(bitmap) }
                 }.onFailure { problem ->
                     AppLog.add("Kamera: ${problem.message}")
-                    activity.runOnUiThread { dialog.setTitle("${entity.name}: brak obrazu") }
+                    activity.runOnUiThread { dialog.rename("${entity.name}: brak obrazu") }
                 }
                 Thread.sleep(1000)
             }

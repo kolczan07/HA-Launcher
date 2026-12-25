@@ -1,16 +1,20 @@
 package pl.mdinstal.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -30,77 +34,134 @@ class SettingsActivity : Activity() {
         Themes.style(this, home = false)
         super.onCreate(savedInstanceState)
         val column = Ui.column(this)
-        column.addView(Ui.text(this, "Ustawienia", 28f), Ui.wide(this, 16))
+        column.addView(Ui.text(this, "Ustawienia", 30f), Ui.wide(this, 20))
 
-        section(column, "Ekran główny")
-        column.addView(
-            Ui.button(this, "Ustaw jako ekran główny", accent = true) { HomeRole.ask(this) }, Ui.wide(this, 8)
-        )
-        column.addView(
-            Ui.button(this, "Wróć do innego launchera") { HomeRole.openSettings(this) }, Ui.wide(this, 8)
-        )
-
-        section(column, "Wygląd")
-        choice(column, "Motyw", { Themes.base(app.prefs).title }) {
-            val bases = Themes.bases
-            pick("Motyw", bases.map { it.title }, bases.indexOf(Themes.base(app.prefs))) {
-                app.prefs.theme = bases[it].key
-                restyle()
+        section(column, "Wygląd").apply {
+            addView(themes(), Ui.wide(context, 4))
+            if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) addView(accents(), Ui.wide(context, 14))
+            choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
+                val shapes = IconShape.entries
+                pick("Kształt ikon", shapes.map { it.title }, shapes.indexOf(IconShape.of(app.prefs))) {
+                    app.prefs.iconShape = shapes[it].key
+                    app.apps.reload()
+                }
             }
-        }
-        if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) {
-            choice(column, "Kolor akcentu", { Themes.accent(app.prefs).title }) {
-                val accents = Themes.Accent.entries
-                pick("Kolor akcentu", accents.map { it.title }, accents.indexOf(Themes.accent(app.prefs))) {
-                    app.prefs.accent = accents[it].key
-                    restyle()
+            val packs = listOf("" to "Systemowe") + IconPack.installed(context)
+            choice(this, "Paczka ikon", { packs.firstOrNull { it.first == app.prefs.iconPack }?.second ?: "Systemowe" }) {
+                if (packs.size == 1) toast("Zainstaluj paczkę ikon ze Sklepu Play")
+                pick("Paczka ikon", packs.map { it.second }, packs.indexOfFirst { it.first == app.prefs.iconPack }) {
+                    app.prefs.iconPack = packs[it].first
+                    app.apps.reload()
                 }
             }
         }
-        val packs = listOf("" to "Systemowe") + IconPack.installed(this)
-        choice(column, "Ikony", { packs.firstOrNull { it.first == app.prefs.iconPack }?.second ?: "Systemowe" }) {
-            pick("Paczka ikon", packs.map { it.second }, packs.indexOfFirst { it.first == app.prefs.iconPack }) {
-                app.prefs.iconPack = packs[it].first
-                app.apps.reload()
-                if (packs.size == 1) toast("Zainstaluj paczkę ikon ze Sklepu Play")
+
+        section(column, "Home Assistant").apply {
+            url = field(this, "Adres, np. 192.168.1.10:8123", InputType.TYPE_TEXT_VARIATION_URI)
+            token = field(this, "Token długoterminowy", InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            url.setText(app.prefs.haUrl)
+            if (app.prefs.token.isNotEmpty()) token.hint = "Token zapisany (wpisz, aby zmienić)"
+            status = Ui.text(context, "", 14f, Ui.MUTED)
+            addView(status, Ui.wide(context, 10))
+            addView(Ui.button(context, "Zapisz i połącz", accent = true) { save() }, Ui.wide(context, 10))
+        }
+
+        section(column, "Gesty na pulpicie").apply {
+            Gesture.entries.forEach { gesture ->
+                choice(this, gesture.title, { GestureAction.title(app, app.prefs.gesture(gesture)) }) { pickAction(gesture) }
             }
         }
 
-        section(column, "Gesty na pulpicie")
-        Gesture.entries.forEach { gesture ->
-            choice(column, gesture.title, { GestureAction.title(app, app.prefs.gesture(gesture)) }) { pickAction(gesture) }
+        section(column, "Ekran główny i nawigacja").apply {
+            choice(this, "Ustaw jako ekran główny", { if (HomeRole.isDefault(context)) "Ustawiony" else "" }) {
+                HomeRole.ask(this@SettingsActivity)
+            }
+            choice(this, "Wróć do innego launchera", { "" }) { HomeRole.openSettings(this@SettingsActivity) }
+            choice(this, "Własne gesty nawigacji", { onOff(app.prefs.ownGestures) }) {
+                app.prefs.ownGestures = !app.prefs.ownGestures
+                navigationChanged()
+                if (app.prefs.ownGestures && NavigationService.instance == null) explainService()
+            }
+            choice(this, "Wstecz z boków", { onOff(app.prefs.sideGestures) }) {
+                app.prefs.sideGestures = !app.prefs.sideGestures
+                navigationChanged()
+            }
+            if (Navigation.isXiaomi) {
+                choice(this, "Przyciski systemowe", { if (app.prefs.hideButtons) "Ukryte" else "Widoczne" }) {
+                    toggleButtons()
+                }
+            }
         }
 
-        section(column, "Nawigacja w telefonie")
-        choice(column, "Własne gesty nawigacji", { if (app.prefs.ownGestures) "Włączone" else "Wyłączone" }) {
-            app.prefs.ownGestures = !app.prefs.ownGestures
-            navigationChanged()
-            if (app.prefs.ownGestures && NavigationService.instance == null) explainService()
-        }
-        choice(column, "Wstecz z boków", { if (app.prefs.sideGestures) "Włączone" else "Wyłączone" }) {
-            app.prefs.sideGestures = !app.prefs.sideGestures
-            navigationChanged()
-        }
-        if (Navigation.isXiaomi) {
-            choice(column, "Przyciski systemowe", { if (app.prefs.hideButtons) "Ukryte" else "Widoczne" }) { toggleButtons() }
-        }
-
-        section(column, "Home Assistant")
-        url = field(column, "Adres, np. 192.168.1.10:8123", InputType.TYPE_TEXT_VARIATION_URI)
-        token = field(column, "Token długoterminowy", InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        url.setText(app.prefs.haUrl)
-        if (app.prefs.token.isNotEmpty()) token.hint = "Token zapisany (wpisz, aby zmienić)"
-        column.addView(Ui.button(this, "Zapisz i połącz", accent = true) { save() }, Ui.wide(this, 8))
-        status = Ui.text(this, "", 14f, Ui.MUTED)
-        column.addView(status, Ui.wide(this, 8))
-
-        section(column, "Aplikacja")
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        column.addView(Ui.text(this, "Wersja $version", 14f, Ui.MUTED), Ui.wide(this, 4))
-        column.addView(Ui.button(this, "Sprawdź aktualizacje") { update(debug = false, version) }, Ui.wide(this, 8))
-        column.addView(Ui.button(this, "Pobierz wersję debug") { update(debug = true, version) }, Ui.wide(this, 8))
-        column.addView(Ui.button(this, "Dziennik") { log() }, Ui.wide(this, 8))
+        section(column, "Aplikacja").apply {
+            choice(this, "Sprawdź aktualizacje", { version }) { update(debug = false, version) }
+            choice(this, "Pobierz wersję debug", { "" }) { update(debug = true, version) }
+            choice(this, "Dziennik", { "" }) { log() }
+        }
+        column.addView(View(this), Ui.wide(this, 24))
         setContentView(scroll(this, column))
+    }
+
+    private fun onOff(on: Boolean) = if (on) "Włączone" else "Wyłączone"
+
+    /** Miniatury pulpitu w kolorach każdego motywu. */
+    private fun themes(): View = Ui.row(this).apply {
+        Themes.bases.forEach { base ->
+            val colors = Themes.palette(context, base)
+            val chosen = base == Themes.base(app.prefs)
+            fun block(color: Int, height: Int) = View(context).apply {
+                background = Ui.round(context, color, 7)
+                layoutParams = Ui.wide(context, 5, Ui.dp(context, height))
+            }
+            val mini = Ui.column(context).apply {
+                val inner = Ui.dp(context, 8)
+                setPadding(inner, inner, inner, inner)
+                background = Ui.round(context, colors.sheet, 16).apply {
+                    setStroke(Ui.dp(context, if (chosen) 3 else 1), if (chosen) Ui.ACCENT else Themes.alpha(Ui.MUTED, 0x55))
+                }
+                addView(block(colors.text, 8))
+                addView(block(Themes.accent(app.prefs).color, 18))
+                addView(block(colors.card, 18))
+            }
+            addView(Ui.column(context).apply {
+                addView(mini)
+                addView(Ui.text(context, base.title, 12f, if (chosen) Ui.TEXT else Ui.MUTED).apply {
+                    gravity = Gravity.CENTER
+                }, Ui.wide(context, 6))
+                contentDescription = "Motyw ${base.title}"
+                isSelected = chosen
+                Ui.press(this)
+                setOnClickListener {
+                    app.prefs.theme = base.key
+                    restyle()
+                }
+            }, Ui.stretch().apply { setMargins(Ui.dp(context, 4), 0, Ui.dp(context, 4), 0) })
+        }
+    }
+
+    private fun accents(): View = Ui.row(this).apply {
+        Themes.Accent.entries.forEach { accent ->
+            val chosen = accent == Themes.accent(app.prefs)
+            addView(FrameLayout(context).apply {
+                val dot = ImageView(context).apply {
+                    background = Ui.round(context, accent.color, 20)
+                    if (chosen) setImageResource(R.drawable.ic_check)
+                    imageTintList = ColorStateList.valueOf(Ui.ON_ACCENT)
+                    val inner = Ui.dp(context, 8)
+                    setPadding(inner, inner, inner, inner)
+                }
+                addView(dot, FrameLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40), Gravity.CENTER))
+                minimumHeight = Ui.dp(context, 48)
+                contentDescription = "Akcent ${accent.title}"
+                isSelected = chosen
+                Ui.press(this)
+                setOnClickListener {
+                    app.prefs.accent = accent.key
+                    restyle()
+                }
+            }, Ui.stretch())
+        }
     }
 
     override fun onStart() {
@@ -117,29 +178,34 @@ class SettingsActivity : Activity() {
         super.onStop()
     }
 
-    /** Przycisk z bieżącą wartością ustawienia. */
-    private fun choice(column: LinearLayout, title: String, value: () -> String, click: () -> Unit) {
-        lateinit var button: TextView
-        val show = { button.text = "$title: ${value()}" }
-        button = Ui.button(this, "", accent = false) {
-            click()
-            show()
+    /** Wiersz karty z bieżącą wartością ustawienia. */
+    private fun choice(card: LinearLayout, title: String, value: () -> String, click: () -> Unit) {
+        val current = Ui.text(this, "", 14f, Ui.MUTED).apply {
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = Ui.dp(context, 170)
         }
+        val show = { current.text = value() }
         labels += show
         show()
-        column.addView(button, Ui.wide(this, 8))
+        card.addView(Ui.row(this).apply {
+            minimumHeight = Ui.dp(context, 54)
+            background = Ui.pressable(context, 0, 14)
+            addView(Ui.text(context, title, 16f), Ui.stretch())
+            addView(current)
+            setOnClickListener {
+                click()
+                show()
+            }
+        }, Ui.wide(this))
     }
 
-    private fun pick(title: String, names: List<String>, current: Int, done: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title)
-            .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
-                dialog.dismiss()
-                done(which)
-                labels.forEach { it() }
-            }
-            .setNegativeButton("Anuluj", null)
-            .show()
-    }
+    private fun pick(title: String, names: List<String>, current: Int, done: (Int) -> Unit) =
+        Sheet.choice(this, title, names, current) {
+            done(it)
+            labels.forEach { label -> label() }
+        }
 
     private fun restyle() {
         Themes.apply(this, app.prefs)
@@ -182,17 +248,13 @@ class SettingsActivity : Activity() {
     }
 
     private fun explainService() {
-        AlertDialog.Builder(this).setTitle("Włącz usługę")
-            .setMessage(
-                "Gesty działają przez usługę ułatwień dostępu „HA Launcher”. Launcher używa jej tylko do akcji Wstecz, " +
-                    "Ekran główny i Ostatnie; nie czyta ekranu.\n\nJeśli przełącznik jest zablokowany, wejdź w informacje " +
-                    "o aplikacji HA Launcher i w menu ⋮ zezwól na ustawienia z ograniczeniami."
-            )
-            .setPositiveButton("Otwórz ustawienia") { _, _ ->
-                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            }
-            .setNegativeButton("Później", null)
-            .show()
+        Sheet.message(
+            this, "Włącz usługę",
+            "Gesty działają przez usługę ułatwień dostępu „HA Launcher”. Launcher używa jej tylko do akcji Wstecz, " +
+                "Ekran główny i Ostatnie; nie czyta ekranu.\n\nJeśli przełącznik jest zablokowany, wejdź w informacje " +
+                "o aplikacji HA Launcher i w menu ⋮ zezwól na ustawienia z ograniczeniami.",
+            "Otwórz ustawienia",
+        ) { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
     }
 
     private fun toggleButtons() {
@@ -204,17 +266,15 @@ class SettingsActivity : Activity() {
                 return
             }
             !Navigation.allowed(this) -> {
-                AlertDialog.Builder(this).setTitle("Potrzebne uprawnienie z komputera")
-                    .setMessage(
-                        "HyperOS nie pozwala ukryć przycisków z poziomu aplikacji. Włącz debugowanie USB, a na Xiaomi " +
-                            "także „Debugowanie USB (ustawienia zabezpieczeń)”, i wykonaj raz:\n\n${Navigation.COMMAND}"
-                    )
-                    .setPositiveButton("Kopiuj") { _, _ ->
-                        getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("adb", Navigation.COMMAND))
-                    }
-                    .setNegativeButton("Zamknij", null)
-                    .show()
+                Sheet.message(
+                    this, "Potrzebne uprawnienie z komputera",
+                    "HyperOS nie pozwala ukryć przycisków z poziomu aplikacji. Włącz debugowanie USB, a na Xiaomi " +
+                        "także „Debugowanie USB (ustawienia zabezpieczeń)”, i wykonaj raz:\n\n${Navigation.COMMAND}",
+                    "Kopiuj polecenie",
+                ) {
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("adb", Navigation.COMMAND))
+                }
                 return
             }
             else -> app.prefs.hideButtons = true
@@ -222,8 +282,19 @@ class SettingsActivity : Activity() {
         Navigation.sync(this)
     }
 
-    private fun section(column: LinearLayout, title: String) =
-        column.addView(Ui.text(this, title, 15f, Ui.ACCENT), Ui.wide(this, 26))
+    /** Nagłówek i karta, do której trafiają ustawienia. */
+    private fun section(column: LinearLayout, title: String): LinearLayout {
+        column.addView(Ui.text(this, title, 14f, Ui.MUTED).apply {
+            setPadding(Ui.dp(context, 6), 0, 0, 0)
+        }, Ui.wide(this, 24))
+        return Ui.column(this).apply {
+            background = Ui.round(context, if (Ui.light) Ui.CARD else Ui.FIELD, 24)
+            val side = Ui.dp(context, 16)
+            val edge = Ui.dp(context, 10)
+            setPadding(side, edge, side, edge)
+            column.addView(this, Ui.wide(context, 8))
+        }
+    }
 
     private fun field(column: LinearLayout, label: String, variation: Int) = EditText(this).apply {
         hint = label
@@ -232,7 +303,7 @@ class SettingsActivity : Activity() {
         setHintTextColor(Ui.MUTED)
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or variation
-        background = Ui.round(this@SettingsActivity, Ui.CARD, 14)
+        background = Ui.round(this@SettingsActivity, Ui.FIELD, 16)
         val side = Ui.dp(this@SettingsActivity, 16)
         setPadding(side, 0, side, 0)
         column.addView(this, Ui.wide(this@SettingsActivity, 8, Ui.dp(this@SettingsActivity, 52)))
@@ -281,18 +352,13 @@ class SettingsActivity : Activity() {
     private fun log() {
         val crash = app.prefs.lastCrash
         val text = AppLog.dump() + if (crash.isEmpty()) "" else "\n\nOstatnia awaria:\n$crash"
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Dziennik")
-            .setMessage(text.ifEmpty { "Pusto" })
-            .setPositiveButton("Zamknij", null)
-            .setNeutralButton("Udostępnij") { _, _ ->
-                startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Dziennik"
-                    )
+        Sheet.message(this, "Dziennik", text.ifEmpty { "Pusto" }, "Udostępnij") {
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Dziennik"
                 )
-            }
-            .show()
+            )
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

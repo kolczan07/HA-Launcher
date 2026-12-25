@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = text("icon_pack")
         set(value) = put("icon_pack", value)
 
+    /** Kształt ikon, patrz [IconShape]. */
+    var iconShape: String
+        get() = text("icon_shape")
+        set(value) = put("icon_shape", value)
+
     fun gesture(gesture: Gesture): String = text("gesture_${gesture.key}").ifEmpty { gesture.default }
 
     fun setGesture(gesture: Gesture, action: String) = put("gesture_${gesture.key}", action)

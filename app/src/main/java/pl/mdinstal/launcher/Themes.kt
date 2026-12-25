@@ -30,34 +30,40 @@ object Themes {
 
     fun accent(prefs: Prefs) = Accent.entries.firstOrNull { it.key == prefs.accent } ?: Accent.ORANGE
 
-    fun apply(context: Context, prefs: Prefs) {
-        version++
-        Ui.ACCENT = accent(prefs).color
-        Ui.ON_ACCENT = Color.parseColor("#14100A")
-        Ui.light = false
-        when (base(prefs)) {
-            Base.NAVY -> colors("#F4F7FB", "#A9B6C8", "#B3182436", "#F20E1726")
-            Base.AMOLED -> colors("#F4F4F4", "#A8A8A8", "#CC101010", "#FF000000")
-            Base.LIGHT -> {
-                Ui.light = true
-                colors("#17202C", "#566273", "#E6FFFFFF", "#FAF1F4F8")
-            }
-            Base.WALLPAPER -> if (Build.VERSION.SDK_INT >= 31) {
-                Ui.TEXT = context.getColor(android.R.color.system_neutral1_50)
-                Ui.MUTED = context.getColor(android.R.color.system_neutral2_200)
-                Ui.CARD = alpha(context.getColor(android.R.color.system_neutral1_800), 0xB3)
-                Ui.SHEET = alpha(context.getColor(android.R.color.system_neutral1_900), 0xF2)
-                Ui.ACCENT = context.getColor(android.R.color.system_accent1_200)
-                Ui.ON_ACCENT = context.getColor(android.R.color.system_accent1_900)
-            }
-        }
+    /** Kolory motywu; podgląd w ustawieniach pokazuje je bez włączania. */
+    class Palette(val text: Int, val muted: Int, val card: Int, val sheet: Int, val light: Boolean = false)
+
+    fun palette(context: Context, base: Base): Palette = when {
+        base == Base.AMOLED -> palette("#F4F4F4", "#A8A8A8", "#EE161616", "#FF000000")
+        base == Base.LIGHT -> palette("#17202C", "#566273", "#F5FFFFFF", "#FFEDF1F6", light = true)
+        base == Base.WALLPAPER && Build.VERSION.SDK_INT >= 31 -> Palette(
+            context.getColor(android.R.color.system_neutral1_50),
+            context.getColor(android.R.color.system_neutral2_200),
+            alpha(context.getColor(android.R.color.system_neutral1_800), 0xEB),
+            context.getColor(android.R.color.system_neutral1_900),
+        )
+        else -> palette("#F4F7FB", "#A9B6C8", "#EB1D2632", "#FF10151D")
     }
 
-    private fun colors(text: String, muted: String, card: String, sheet: String) {
-        Ui.TEXT = Color.parseColor(text)
-        Ui.MUTED = Color.parseColor(muted)
-        Ui.CARD = Color.parseColor(card)
-        Ui.SHEET = Color.parseColor(sheet)
+    private fun palette(text: String, muted: String, card: String, sheet: String, light: Boolean = false) =
+        Palette(Color.parseColor(text), Color.parseColor(muted), Color.parseColor(card), Color.parseColor(sheet), light)
+
+    fun apply(context: Context, prefs: Prefs) {
+        version++
+        val base = base(prefs)
+        val colors = palette(context, base)
+        Ui.TEXT = colors.text
+        Ui.MUTED = colors.muted
+        Ui.CARD = colors.card
+        Ui.SHEET = colors.sheet
+        Ui.light = colors.light
+        if (base == Base.WALLPAPER && Build.VERSION.SDK_INT >= 31) {
+            Ui.ACCENT = context.getColor(android.R.color.system_accent1_200)
+            Ui.ON_ACCENT = context.getColor(android.R.color.system_accent1_900)
+        } else {
+            Ui.ACCENT = accent(prefs).color
+            Ui.ON_ACCENT = Color.parseColor("#14100A")
+        }
     }
 
     fun alpha(color: Int, alpha: Int) = (color and 0xFFFFFF) or (alpha shl 24)

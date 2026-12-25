@@ -5,8 +5,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,33 +29,12 @@ class EntityExtras(private val context: Context, private val app: App) {
         if (white) {
             val low = entity.number("min_color_temp_kelvin")?.toInt() ?: 2200
             val high = (entity.number("max_color_temp_kelvin")?.toInt() ?: 6500).coerceAtLeast(low + 1)
-            val title = Ui.text(context, "Barwa bieli", 13f, Ui.MUTED)
-            var dragging = false
-            val bar = SeekBar(context).apply {
-                min = low
-                max = high
-                contentDescription = "Barwa bieli"
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                        title.text = "Barwa bieli: ${value / 100 * 100} K"
-                    }
-
-                    override fun onStartTrackingTouch(bar: SeekBar) {
-                        dragging = true
-                    }
-
-                    override fun onStopTrackingTouch(bar: SeekBar) {
-                        dragging = false
-                        send("color_temp_kelvin", bar.progress)
-                    }
-                })
-            }
-            column.addView(title, Ui.wide(context, 14))
-            column.addView(bar, Ui.wide(context, 0, Ui.dp(context, 44)))
-            update = { now ->
-                val kelvin = now?.number("color_temp_kelvin")
-                if (!dragging && kelvin != null) bar.progress = kelvin.toInt()
-            }
+            val bar = LevelSlider(
+                context, R.drawable.ic_thermo, "Barwa bieli", low, high, unit = " K", step = 100,
+                gradient = intArrayOf(0xFFFFB46B.toInt(), 0xFFFFF1E0.toInt(), 0xFFCFE2FF.toInt()),
+            ) { send("color_temp_kelvin", it) }
+            column.addView(bar, Ui.wide(context, 12, Ui.dp(context, 56)))
+            update = { now -> now?.number("color_temp_kelvin")?.let { bar.set(it.toInt()) } }
         }
         if (color) {
             column.addView(Ui.text(context, "Kolor", 13f, Ui.MUTED), Ui.wide(context, 10))
@@ -67,6 +44,7 @@ class EntityExtras(private val context: Context, private val app: App) {
                 val gap = Ui.dp(context, 5)
                 row.addView(View(context).apply {
                     background = Ui.pressable(context, value, 22)
+                    Ui.press(this)
                     contentDescription = name
                     setOnClickListener {
                         send("rgb_color", JSONArray(listOf(value shr 16 and 255, value shr 8 and 255, value and 255)))

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -64,6 +65,9 @@ class FolderView(
         visibility = View.VISIBLE
         alpha = 0f
         animate().alpha(1f).setDuration(140).start()
+        card.scaleX = 0.85f
+        card.scaleY = 0.85f
+        card.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun icon(folder: Item, key: String, app: AppItem): View =
