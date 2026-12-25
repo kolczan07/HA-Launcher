@@ -70,7 +70,10 @@ class MainActivity : Activity() {
     private val onEntities = Entities.Listener { updateTiles() }
     private val onStatus = HaClient.Listener { status ->
         updateTiles()
-        if (status == HaClient.Status.ONLINE) drawer.loadHome()
+        if (status == HaClient.Status.ONLINE) {
+            drawer.loadHome()
+            findWeather()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -208,6 +211,8 @@ class MainActivity : Activity() {
         app.entities.addListener(onEntities)
         app.ha.addListener(onStatus)
         app.entities.onError = { toast(it) }
+        app.weather.onReady = ::updateTiles
+        app.history.onReady = ::updateTiles
         app.watchDesktop()
         app.hold()
         onApps()
@@ -219,6 +224,8 @@ class MainActivity : Activity() {
         app.entities.removeListener(onEntities)
         app.ha.removeListener(onStatus)
         app.entities.onError = null
+        app.weather.onReady = {}
+        app.history.onReady = {}
         dialog?.closeNow()
         dialog = null
         app.release()
@@ -262,7 +269,7 @@ class MainActivity : Activity() {
 
     private fun firstRun() {
         if (app.prefs.board.isNotEmpty() || app.apps.all.isEmpty()) return
-        board.add(Item(0, Type.CLOCK, w = Board.COLS))
+        board.add(Item(0, Type.CLOCK, w = Board.COLS, h = 2))
         app.apps.defaultDock().take(Board.COLS).forEachIndexed { index, key ->
             board.drop(Item(0, Type.APP, key = key), Board.DOCK, index, 0)
         }
@@ -320,7 +327,7 @@ class MainActivity : Activity() {
                 setOnClickListener { tapTile(item.key) }
             }
             Type.ROOM -> Tiles.room(this, item).apply { setOnClickListener { openRoom(item) } }
-            else -> Tiles.clock(this).apply {
+            else -> ClockCard.create(this, item, app.weather) { openWeather(item.key) }.also { fresh += it }.view.apply {
                 setOnClickListener { runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) } }
             }
         }
@@ -454,6 +461,39 @@ class MainActivity : Activity() {
         showLive(item.name, column) {
             made.forEach { row -> row.update(app.entities[row.id] ?: entities.first { it.id == row.id }) }
         }
+    }
+
+    // Pogoda przy zegarze
+
+    /** Zegar bez wybranej pogody dostaje pierwszą encję pogody z HA. */
+    private fun findWeather() {
+        if (board.items.none { it.type == Type.CLOCK && it.key.isEmpty() }) return
+        if (app.ha.status != HaClient.Status.ONLINE) return
+        app.entities.loadCatalog {
+            val found = app.entities.catalog.firstOrNull { it.domain == "weather" }
+            if (found == null || isDestroyed || drag != null) return@loadCatalog
+            board.items.filter { it.type == Type.CLOCK && it.key.isEmpty() }.forEach { board.setKey(it.id, found.id) }
+            changed()
+        }
+    }
+
+    private fun pickWeather(id: Int) = withRooms {
+        val found = app.entities.catalog.filter { it.domain == "weather" }
+        if (found.isEmpty()) {
+            toast("W Home Assistant nie ma encji pogody")
+            return@withRooms
+        }
+        val keys = found.map { it.id } + NO_WEATHER
+        Sheet.choice(this, "Pogoda", found.map { it.name } + "Bez pogody", keys.indexOf(board[id]?.key)) {
+            board.setKey(id, keys[it])
+            changed()
+        }
+    }
+
+    private fun openWeather(id: String) {
+        val entity = app.entities[id] ?: return
+        dialog?.dismiss()
+        dialog = Sheet(this, entity.name, ClockCard.forecast(this, entity, app.weather)).also { it.show() }
     }
 
     /** Okno odświeżane przy każdej zmianie stanów. */
@@ -647,6 +687,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (item.type == Type.CLOCK) actions += Sheet.Action(R.drawable.ic_weather, "Pogoda") { pickWeather(item.id) }
         if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK)) {
             actions += Sheet.Action(R.drawable.ic_resize, "Zmień rozmiar") { startResize(item.id) }
         }
@@ -691,8 +732,11 @@ class MainActivity : Activity() {
                 action(R.drawable.ic_bulb, "Dodaj kafelek z domu", ::pickTiles),
                 action(R.drawable.ic_room, "Dodaj pokój", ::pickRoom),
                 action(R.drawable.ic_widgets, "Dodaj widżet", ::pickWidget),
-                action(R.drawable.ic_clock, "Dodaj zegar") {
-                    if (board.add(Item(0, Type.CLOCK, w = Board.COLS), workspace.page) != null) changed()
+                action(R.drawable.ic_clock, "Dodaj zegar z pogodą") {
+                    if (board.add(Item(0, Type.CLOCK, w = Board.COLS, h = 2), workspace.page) != null) {
+                        changed()
+                        findWeather()
+                    }
                 },
                 action(R.drawable.ic_image, "Zmień tapetę") {
                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
@@ -850,5 +894,6 @@ class MainActivity : Activity() {
     private companion object {
         const val REQUEST_TILES = 10
         const val PENDING = "widget"
+        const val NO_WEATHER = "none"
     }
 }

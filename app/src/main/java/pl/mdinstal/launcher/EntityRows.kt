@@ -241,6 +241,7 @@ class EntityRows(
                     "motion", "occupancy" -> if (entity.isOn) "Ruch" else "Brak ruchu"
                     else -> if (entity.isOn) "Tak" else "Nie"
                 }
+                "weather" -> listOfNotNull(entity.reading(), Weather.title(entity.state)).joinToString(", ")
                 else -> entity.reading() ?: Format.mode(entity.state)
             }
         }

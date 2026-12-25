@@ -26,8 +26,12 @@ class History(private val ha: HaClient) {
             // Pusty wynik też zapamiętujemy, żeby nie pytać przy każdej zmianie stanu
             sparks[id] = Cached(System.currentTimeMillis(), points ?: known?.points.orEmpty())
             done(sparks.getValue(id).points)
+            onReady()
         }
     }
+
+    /** Nowe dane: widok, który o nie prosił, mógł już zostać zbudowany od nowa. */
+    var onReady: () -> Unit = {}
 
     /** Po utracie połączenia odpowiedzi już nie przyjdą. */
     fun reset() = loading.clear()

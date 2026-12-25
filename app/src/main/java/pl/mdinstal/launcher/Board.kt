@@ -7,7 +7,7 @@ import kotlin.math.abs
 enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM }
 
 /**
- * Element pulpitu. [key]: aplikacja, encja, obszar HA albo numer widżetu; [apps]: zawartość folderu.
+ * Element pulpitu. [key]: aplikacja, encja, obszar HA, numer widżetu albo pogoda zegara; [apps]: zawartość folderu.
  * [page] równe [Board.DOCK] oznacza dok.
  */
 data class Item(
@@ -37,7 +37,9 @@ class Board(items: List<Item> = emptyList()) {
 
     fun on(page: Int): List<Item> = items.filter { it.page == page }
 
-    fun entityIds(): Set<String> = items.filter { it.type == Type.TILE }.map { it.key }.toSet()
+    /** Kafelki oraz pogoda przy zegarze. */
+    fun entityIds(): Set<String> =
+        items.filter { it.type == Type.TILE || it.type == Type.CLOCK && '.' in it.key }.map { it.key }.toSet()
 
     fun copy() = Board(items)
 
@@ -113,6 +115,10 @@ class Board(items: List<Item> = emptyList()) {
 
     fun remove(id: Int) {
         items = items.filter { it.id != id }
+    }
+
+    fun setKey(id: Int, key: String) {
+        this[id]?.let { replace(it.copy(key = key)) }
     }
 
     fun rename(id: Int, name: String) {

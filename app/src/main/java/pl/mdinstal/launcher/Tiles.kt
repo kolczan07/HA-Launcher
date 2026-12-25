@@ -11,12 +11,10 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextClock
 import android.widget.TextView
 
 /** Kafelek encji; [update] odświeża stan (encja, czy jest połączenie). */
@@ -156,22 +154,6 @@ object Tiles {
             view.findViewById<TextView>(R.id.app_label).text = item.name
             view.contentDescription = "Pokój ${item.name}"
         }
-
-    fun clock(context: Context): View = Ui.column(context).apply {
-        gravity = Gravity.CENTER
-        fun line(format: String, size: Float) = TextClock(context).apply {
-            format24Hour = format
-            format12Hour = format
-            textSize = size
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            maxLines = 1
-            setTextColor(Color.WHITE)
-            setShadowLayer(10f, 0f, 2f, Color.BLACK)
-        }
-        addView(line("HH:mm", 50f), Ui.wide(context))
-        addView(line("EEEE, d MMMM", 15f), Ui.wide(context))
-    }
 }
 
 /** Ikona folderu: do czterech pomniejszonych ikon aplikacji. */

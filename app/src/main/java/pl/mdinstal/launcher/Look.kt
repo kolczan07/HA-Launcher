@@ -68,7 +68,7 @@ enum class Look(private val dark: String, private val pale: String) {
                 "input_boolean" -> R.drawable.ic_power
                 "climate" -> if (of(entity) == COOL) R.drawable.ic_cool else R.drawable.ic_radiator
                 "water_heater" -> R.drawable.ic_boiler
-                "weather" -> R.drawable.ic_weather
+                "weather" -> Weather.icon(entity?.state ?: "")
                 "media_player" -> R.drawable.ic_music
                 "camera" -> R.drawable.ic_camera
                 "lock" -> if (open) R.drawable.ic_lock_open else R.drawable.ic_lock

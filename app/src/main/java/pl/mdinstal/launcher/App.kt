@@ -17,6 +17,8 @@ class App : Application() {
 
     lateinit var history: History
         private set
+    lateinit var weather: Weather
+        private set
     lateinit var board: Board
         private set
 
@@ -38,7 +40,13 @@ class App : Application() {
         ha = HaClient()
         entities = Entities(ha)
         history = History(ha)
-        ha.addListener { if (it != HaClient.Status.ONLINE) history.reset() }
+        weather = Weather(ha)
+        ha.addListener {
+            if (it != HaClient.Status.ONLINE) {
+                history.reset()
+                weather.reset()
+            }
+        }
         apps = Apps(this, prefs)
         board = Board.parse(prefs.board)
         apps.onRemoved = { name, profile ->
