@@ -620,7 +620,7 @@ class MainActivity : Activity() {
 
     private fun beginMove(current: Drag) {
         current.moved = true
-        drawer.hide()
+        drawer.hide(animated = false)
         folder.hide()
         current.view.alpha = 0.3f
         dropUninstall.visibility = if (current.item.type == Type.APP) View.VISIBLE else View.GONE
@@ -922,7 +922,7 @@ class MainActivity : Activity() {
 
     private fun open(item: AppItem) = attempt(item.label) {
         app.apps.open(item)
-        drawer.hide()
+        drawer.hide(animated = false)
         folder.hide()
     }
 

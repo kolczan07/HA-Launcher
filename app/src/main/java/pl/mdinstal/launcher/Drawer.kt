@@ -9,6 +9,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
@@ -94,7 +96,8 @@ class Drawer(
         }
     }
 
-    val isOpen: Boolean get() = visibility == View.VISIBLE
+    private var closing = false
+    val isOpen: Boolean get() = visibility == View.VISIBLE && !closing
     var onToggle: (Boolean) -> Unit = {}
 
     /** Po zmianie aplikacji albo grup. */
@@ -133,7 +136,7 @@ class Drawer(
         choose(tabs[next])
         grid.translationX = way * width * 0.35f
         grid.alpha = 0f
-        grid.animate().translationX(0f).alpha(1f).setDuration(200).start()
+        grid.animate().translationX(0f).alpha(1f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
         // Wybrana grupa mogła być poza ekranem
         chipBar.post { chips.getChildAt(next)?.let { chipBar.smoothScrollTo(it.left - (chipBar.width - it.width) / 2, 0) } }
     }
@@ -219,9 +222,14 @@ class Drawer(
             grid.setSelection(0)
             visibility = View.VISIBLE
             onToggle(true)
-            translationY = height * 0.15f
-            alpha = 0f
-            animate().translationY(0f).alpha(1f).setDuration(180).start()
+            if (!closing) {
+                translationY = height * 0.5f
+                alpha = 0f
+            }
+            closing = false
+            animate().cancel()
+            animate().translationY(0f).alpha(1f).setDuration(OPEN).setInterpolator(DecelerateInterpolator(2f))
+                .withEndAction(null).start()
             loadHome()
         }
         if (keyboard) {
@@ -230,18 +238,36 @@ class Drawer(
         }
     }
 
-    fun hide() {
+    /** Bez animacji przy otwieraniu aplikacji i przeciąganiu ikony, gdy pulpit musi być widoczny od razu. */
+    fun hide(animated: Boolean = true) {
         if (!isOpen) return
+        closing = true
         animate().cancel()
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
-        visibility = View.GONE
         onToggle(false)
+        if (animated) {
+            animate().translationY(height * 0.5f).alpha(0f).setDuration(CLOSE)
+                .setInterpolator(AccelerateInterpolator(1.4f)).withEndAction(::closed).start()
+        } else {
+            closed()
+        }
+    }
+
+    private fun closed() {
+        // Lista mogła zostać otwarta ponownie w trakcie zamykania
+        if (!closing) return
+        visibility = View.GONE
+        closing = false
         search.setText("")
     }
 
     private companion object {
         /** Więcej wierszy zasłoniłoby aplikacje przy otwartej klawiaturze. */
         const val LIMIT = 3
+
+        /** Czas wysuwania i chowania w milisekundach. */
+        const val OPEN = 420L
+        const val CLOSE = 280L
     }
 }
