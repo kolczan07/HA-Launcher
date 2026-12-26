@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = text("icon_pack")
         set(value) = put("icon_pack", value)
 
+    /** Klucze aplikacji niewidocznych w szufladzie i w wyszukiwarce. */
+    var hidden: Set<String>
+        get() = text("hidden").split('\n').filter { it.isNotEmpty() }.toSet()
+        set(value) = put("hidden", value.joinToString("\n"))
+
     /** Głośnik wybrany na ekranie muzyki. */
     var musicPlayer: String
         get() = text("music_player")

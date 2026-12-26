@@ -148,11 +148,13 @@ class Drawer(
             buildChips()
         }
         fun members(keys: List<String>) = keys.mapNotNull { app.apps[it]?.key }.toSet()
+        val hidden = members(app.prefs.hidden.toList())
+        val visible = app.apps.all.filter { it.key !in hidden }
         tabs.forEachIndexed { index, name ->
             pages[index].items = if (name != null) {
-                members(groups[name].orEmpty()).let { own -> app.apps.all.filter { it.key in own } }
+                members(groups[name].orEmpty()).let { own -> visible.filter { it.key in own } }
             } else {
-                members(groups.values.flatten()).let { taken -> app.apps.all.filter { it.key !in taken } }
+                members(groups.values.flatten()).let { taken -> visible.filter { it.key !in taken } }
             }
         }
         filter()
@@ -259,8 +261,9 @@ class Drawer(
     private fun filter() {
         val query = search.text.toString()
         chipBar.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
-        // Szukanie zawsze obejmuje wszystkie aplikacje
-        results.items = if (query.isBlank()) emptyList() else app.apps.search(query)
+        // Szukanie obejmuje wszystkie grupy, ale nie ukryte aplikacje
+        val hidden = app.prefs.hidden.mapNotNull { app.apps[it]?.key }.toSet()
+        results.items = if (query.isBlank()) emptyList() else app.apps.search(query).filter { it.key !in hidden }
         results.grid.visibility = if (query.isBlank()) View.GONE else View.VISIBLE
         pager.visibility = if (query.isBlank()) View.VISIBLE else View.INVISIBLE
     }

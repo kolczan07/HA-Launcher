@@ -257,6 +257,8 @@ class MainActivity : Activity() {
             // Nic się nie zmieniło: budowanie pulpitu od nowa zacinałoby każdy powrót z aplikacji
             updateTiles()
             updateChats()
+            // Ukryte aplikacje mogły się zmienić w ustawieniach
+            drawer.refresh()
         }
         enter()
     }
@@ -847,6 +849,11 @@ class MainActivity : Activity() {
         }
         if (item.type == Type.APP) app.apps[item.key]?.let { found ->
             actions += Sheet.Action(R.drawable.ic_folder, "Grupy") { chooseGroups(found) }
+            if (current.fromDrawer) actions += Sheet.Action(R.drawable.ic_hide, "Ukryj w szufladzie") {
+                app.prefs.hidden = app.prefs.hidden + found.key
+                drawer.refresh()
+                toast("Ukryto. Przywrócisz w Ustawieniach launchera")
+            }
             actions += Sheet.Action(R.drawable.ic_info, "Informacje o aplikacji") { app.apps.info(found) }
             actions += Sheet.Action(R.drawable.ic_delete, "Odinstaluj") { uninstall(found) }
         }

@@ -43,6 +43,9 @@ class SettingsActivity : Activity() {
             choice(this, "Tapety", { "" }) {
                 startActivity(Intent(this@SettingsActivity, WallpaperActivity::class.java))
             }
+            choice(this, "Ukryte aplikacje", {
+                app.prefs.hidden.count { app.apps[it] != null }.let { if (it == 0) "Brak" else "$it" }
+            }) { pickHidden() }
             choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
                 val shapes = IconShape.entries
                 pick("Kształt ikon", shapes.map { it.title }, shapes.indexOf(IconShape.of(app.prefs))) {
@@ -212,6 +215,18 @@ class SettingsActivity : Activity() {
             done(it)
             labels.forEach { label -> label() }
         }
+
+    /** Zaznaczone aplikacje znikają z szuflady; ikony na pulpicie zostają. */
+    private fun pickHidden() {
+        val before = app.prefs.hidden.mapNotNull { app.apps[it]?.key }.toSet()
+        // Już ukryte na początku, żeby łatwo było je przywrócić
+        val all = app.apps.all.sortedBy { it.key !in before }
+        val on = BooleanArray(all.size) { all[it].key in before }
+        Sheet.multi(this, "Ukryj w szufladzie", all.map { it.label }, on, all.map { it.icon }) {
+            app.prefs.hidden = all.filterIndexed { index, _ -> on[index] }.map { it.key }.toSet()
+            labels.forEach { it() }
+        }
+    }
 
     private fun restyle() {
         Themes.apply(this, app.prefs)
