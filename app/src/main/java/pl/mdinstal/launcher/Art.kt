@@ -53,6 +53,22 @@ class Art(private val prefs: Prefs) {
         }
     }
 
+    /** Sama okładka, np. do powiadomienia; przy błędzie [done] się nie odezwie. */
+    fun load(url: String, size: Int, done: (Bitmap) -> Unit) {
+        val key = "$url#$size"
+        cache.get(key)?.let {
+            done(it)
+            return
+        }
+        pool.execute {
+            val bitmap = runCatching { fetch(url, size) }.getOrNull() ?: return@execute
+            main.post {
+                cache.put(key, bitmap)
+                done(bitmap)
+            }
+        }
+    }
+
     private fun show(view: ImageView, bitmap: Bitmap) {
         view.scaleType = ImageView.ScaleType.CENTER_CROP
         view.imageTintList = null

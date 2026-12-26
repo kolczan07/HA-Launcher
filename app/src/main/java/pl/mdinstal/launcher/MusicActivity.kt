@@ -156,6 +156,8 @@ class MusicActivity : Activity() {
             !app.prefs.configured -> note("Najpierw podaj adres i token w ustawieniach launchera")
             app.ha.status == HaClient.Status.ONLINE -> connect()
         }
+        // Usługa sama się wyłącza po dłuższej ciszy
+        if (app.prefs.phonePlayer && PhoneSpeaker.status == PhoneSpeaker.Status.OFF) PhoneSpeaker.start(this)
         update()
         main.post(tick)
     }
@@ -382,14 +384,76 @@ class MusicActivity : Activity() {
     // Głośniki
 
     private fun pickSpeaker() {
+        if (!music.ready) return
         val all = music.players
-        if (all.isEmpty()) return
-        val names = all.map { if (it.state == "playing") "${it.name} (gra)" else it.name }
-        Sheet.choice(this, "Głośnik", names, all.indexOfFirst { it.id == music.current?.id }) {
-            music.choose(all[it].id)
-            update()
-            loadQueue()
+        val phone = music.phone(PhoneSpeaker.name(this))
+        val current = music.current?.id
+        fun label(player: Entity) = player.name +
+            (if (player.id == phone?.id) " (ten telefon)" else "") + if (player.state == "playing") " · gra" else ""
+        val names = ArrayList(all.map(::label))
+        val runs = ArrayList<() -> Unit>(all.map { player ->
+            {
+                // Uśpiony głośnik telefonu trzeba najpierw obudzić
+                if (player.id == phone?.id) enablePhone()
+                music.choose(player.id)
+                update()
+                loadQueue()
+            }
+        })
+        if (phone == null) {
+            names.add(0, "Ten telefon")
+            runs.add(0) { enablePhone() }
+        } else if (app.prefs.phonePlayer) {
+            names += "Wyłącz granie na telefonie"
+            runs += {
+                app.prefs.phonePlayer = false
+                PhoneSpeaker.stop(this)
+                toast("Telefon nie jest już głośnikiem")
+            }
         }
+        val chosen = all.indexOfFirst { it.id == current }
+        Sheet.choice(this, "Głośnik", names, if (chosen >= 0 && phone == null) chosen + 1 else chosen) { runs[it]() }
+    }
+
+    private fun enablePhone() {
+        app.prefs.phonePlayer = true
+        if (PhoneSpeaker.status != PhoneSpeaker.Status.OFF && music.phone(PhoneSpeaker.name(this)) != null) return
+        toast("Łączę telefon z Music Assistant…")
+        PhoneSpeaker.start(this)
+        main.removeCallbacksAndMessages(PHONE)
+        waitForPhone(0)
+    }
+
+    /** Nowy głośnik pojawia się w Home Assistant dopiero po chwili. */
+    private fun waitForPhone(turn: Int) {
+        main.postDelayed({
+            music.load { error ->
+                if (isDestroyed) return@load
+                val phone = music.phone(PhoneSpeaker.name(this))
+                when {
+                    phone != null && PhoneSpeaker.status == PhoneSpeaker.Status.READY -> {
+                        music.choose(phone.id)
+                        update()
+                        loadQueue()
+                        toast("Możesz grać na telefonie")
+                    }
+                    turn < 14 -> waitForPhone(turn + 1)
+                    PhoneSpeaker.status == PhoneSpeaker.Status.READY -> Sheet.message(
+                        this, "Telefon połączony, ale go nie widać",
+                        "Music Assistant przyjął telefon jako głośnik „${PhoneSpeaker.name(this)}”, tylko Home Assistant " +
+                            "go nie pokazuje. Otwórz ten głośnik w ustawieniach Music Assistant i włącz " +
+                            "udostępnianie go w Home Assistant." + error?.let { "\n\n$it" }.orEmpty(),
+                        "Sprawdź ponownie",
+                    ) { waitForPhone(12) }
+                    else -> Sheet.message(
+                        this, "Nie mogę połączyć telefonu",
+                        "Telefon łączy się z Music Assistant przez port ${Sendspin.PORT} i musi być w domowej sieci. " +
+                            "Szczegóły są w Ustawienia → Dziennik.",
+                        "Spróbuj ponownie",
+                    ) { waitForPhone(8) }
+                }
+            }
+        }, PHONE, 1500)
     }
 
     /** Muzyka gra dalej od tego samego miejsca na innym głośniku. */
@@ -747,6 +811,9 @@ class MusicActivity : Activity() {
 
     private companion object {
         const val QUEUE = 1
+
+        /** Znacznik oczekiwania na telefon wśród zaplanowanych zadań. */
+        val PHONE = Any()
         const val SEARCH = 3
 
         /** Bit funkcji odtwarzacza HA: grupowanie. */

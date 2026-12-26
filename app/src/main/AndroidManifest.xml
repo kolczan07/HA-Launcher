@@ -12,6 +12,10 @@
     <!-- Przesunięcie w dół otwiera powiadomienia -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Telefon jako głośnik Music Assistant, także przy zgaszonym ekranie -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Launcher musi widzieć wszystkie zainstalowane aplikacje -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -76,6 +80,11 @@
             android:name=".SelectActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <service
+            android:name=".PhoneSpeaker"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name=".NavigationService"

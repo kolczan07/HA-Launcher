@@ -61,6 +61,20 @@ class Prefs(context: Context) {
         get() = text("music_player")
         set(value) = put("music_player", value)
 
+    /** Telefon ma być głośnikiem Music Assistant. */
+    var phonePlayer: Boolean
+        get() = store.getBoolean("phone_player", false)
+        set(value) = store.edit().putBoolean("phone_player", value).apply()
+
+    var phoneId: String
+        get() = text("phone_id")
+        set(value) = put("phone_id", value)
+
+    /** Ostatni działający adres głośników Music Assistant. */
+    var musicServer: String
+        get() = text("music_server")
+        set(value) = put("music_server", value)
+
     /** Kształt ikon, patrz [IconShape]. */
     var iconShape: String
         get() = text("icon_shape")

@@ -15,6 +15,14 @@ class Music(private val ha: HaClient, private val entities: Entities, private va
     private var ids: List<String> = emptyList()
     private var entry = ""
 
+    /** Encja, pod którą Home Assistant widzi ten telefon. */
+    private var phoneId = ""
+
+    /** Ten telefon na liście głośników; null: jeszcze go nie ma. */
+    fun phone(name: String): Entity? = players.let { all ->
+        all.firstOrNull { it.id == phoneId } ?: all.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
     val ready: Boolean get() = ids.isNotEmpty()
 
     /** Dostępne głośniki i grupy. */
@@ -46,6 +54,9 @@ class Music(private val ha: HaClient, private val entities: Entities, private va
             }
             ids = found.map { it.optString("entity_id") }
             entry = found.firstNotNullOfOrNull { text(it, "config_entry_id") }.orEmpty()
+            phoneId = prefs.phoneId.takeIf { it.isNotEmpty() }?.let { own ->
+                found.firstOrNull { own in it.optString("unique_id") }?.optString("entity_id")
+            }.orEmpty()
             entities.watch("muzyka", ids.toSet())
             done(if (ids.isEmpty()) "W Home Assistant nie ma integracji Music Assistant" else null)
         }
