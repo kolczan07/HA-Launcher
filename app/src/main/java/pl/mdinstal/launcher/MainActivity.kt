@@ -910,7 +910,7 @@ class MainActivity : Activity() {
             if (current.fromDrawer) actions += Sheet.Action(R.drawable.ic_hide, "Ukryj w szufladzie") {
                 app.prefs.hidden = app.prefs.hidden + found.key
                 drawer.refresh()
-                toast("Ukryto. Przywrócisz w Ustawieniach launchera")
+                toast("Ukryto. Przywrócisz w ustawieniach: Ikony i szuflada")
             }
             actions += Sheet.Action(R.drawable.ic_info, "Informacje") { app.apps.info(found) }
             actions += Sheet.Action(R.drawable.ic_delete, "Odinstaluj") { uninstall(found) }

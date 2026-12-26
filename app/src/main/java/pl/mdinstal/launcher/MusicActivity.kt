@@ -448,7 +448,7 @@ class MusicActivity : Activity() {
                     else -> Sheet.message(
                         this, "Nie mogę połączyć telefonu",
                         "Telefon łączy się z Music Assistant przez port ${Sendspin.PORT} i musi być w domowej sieci. " +
-                            "Szczegóły są w Ustawienia → Dziennik.",
+                            "Szczegóły: Ustawienia → Aktualizacje i dziennik → Dziennik.",
                         "Spróbuj ponownie",
                     ) { waitForPhone(8) }
                 }
