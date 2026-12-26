@@ -26,7 +26,9 @@ class Pager(context: Context) : ViewGroup(context) {
     private var dragging = false
     private val last: Int get() = (childCount - 1).coerceAtLeast(0)
 
-    private fun scroll() = scrollTo((spring.value.coerceIn(0f, last.toFloat()) * width).roundToInt(), 0)
+    private fun scroll() {
+        scrollTo((spring.value.coerceIn(0f, last.toFloat()) * width).roundToInt(), 0)
+    }
 
     fun show(target: Int, animate: Boolean = true) {
         page = target.coerceIn(0, last)

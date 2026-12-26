@@ -90,7 +90,8 @@ class Drawer(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Ui.SHEET)
+        // Lekko przezroczyste; jasne tło mniej, żeby ciemne napisy były czytelne
+        setBackgroundColor(Themes.alpha(Ui.SHEET, if (Ui.light) 0xDC else 0xC4))
         isClickable = true
         // Niewidoczna, ale rozłożona: otwarcie nie buduje już ikon w trakcie ruchu
         visibility = View.INVISIBLE

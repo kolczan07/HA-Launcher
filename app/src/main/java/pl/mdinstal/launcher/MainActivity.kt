@@ -132,11 +132,12 @@ class MainActivity : Activity() {
         render()
     }
 
-    /** Pulpit rozmywa się i znika pod listą aplikacji, jak pod paskiem powiadomień. */
+    /** Pulpit rozmywa się i przygasa pod listą aplikacji, jak pod paskiem powiadomień. */
     private fun recede(value: Float) {
         val gone = (value / 0.65f).coerceAtMost(1f)
         WeatherScene.paused = value > 0f
-        desktop.alpha = 1 - gone * gone
+        // Bez rozmycia (Android 10 i 11) ostre ikony przeszkadzałyby pod listą, więc pulpit znika cały
+        desktop.alpha = 1 - gone * gone * (if (Build.VERSION.SDK_INT >= 31) 0.25f else 1f)
         desktop.scaleX = 1 - 0.06f * value
         desktop.scaleY = 1 - 0.06f * value
         if (Build.VERSION.SDK_INT >= 31) {

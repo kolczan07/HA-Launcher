@@ -103,7 +103,7 @@ class WeatherScene(context: Context) : View(context) {
         if (Layer.LIGHTNING in layers) lightning(canvas)
         when {
             pace <= 0f -> Unit
-            paused -> postInvalidateDelayed(150)
+            paused -> postInvalidateDelayed(400)
             else -> postInvalidateOnAnimation()
         }
     }
