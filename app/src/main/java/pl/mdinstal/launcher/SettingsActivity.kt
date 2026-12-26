@@ -48,6 +48,7 @@ class SettingsActivity : Activity() {
             Part.HOME -> home(column)
             Part.MUSIC -> music(column)
             Part.GESTURES -> gestures(column)
+            Part.LOCK -> lock(column)
             Part.SYSTEM -> system(column)
             Part.ABOUT -> about(column)
         }
@@ -62,6 +63,7 @@ class SettingsActivity : Activity() {
         HOME("Home Assistant", R.drawable.ic_home),
         MUSIC("Muzyka", R.drawable.ic_playlist),
         GESTURES("Gesty na pulpicie", R.drawable.ic_tap),
+        LOCK("Ekran blokady", R.drawable.ic_lock),
         SYSTEM("Ekran główny i nawigacja", R.drawable.ic_tune),
         ABOUT("Aktualizacje i dziennik", R.drawable.ic_info),
     }
@@ -76,13 +78,14 @@ class SettingsActivity : Activity() {
         Part.HOME -> statusText()
         Part.MUSIC -> if (app.prefs.phonePlayer) "Telefon jest głośnikiem" else "Telefon jako głośnik"
         Part.GESTURES -> "W górę: ${GestureAction.title(app, app.prefs.gesture(Gesture.UP))}"
+        Part.LOCK -> if (app.prefs.ownLock) "Własny ekran włączony" else "Własny ekran, żywa tapeta"
         Part.SYSTEM -> if (HomeRole.isDefault(this)) "Launcher jest ekranem głównym" else "Launcher nie jest ekranem głównym"
         Part.ABOUT -> "Wersja $version"
     }
 
     private fun parts(column: LinearLayout) {
         listOf(
-            listOf(Part.LOOK, Part.DRAWER, Part.GESTURES), listOf(Part.HOME, Part.MUSIC), listOf(Part.SYSTEM, Part.ABOUT),
+            listOf(Part.LOOK, Part.DRAWER, Part.LOCK, Part.GESTURES), listOf(Part.HOME, Part.MUSIC), listOf(Part.SYSTEM, Part.ABOUT),
         ).forEach { group ->
             section(column, null).apply {
                 group.forEach { part -> entry(this, part.icon, part.title, { summary(part) }) { startActivity(intent(context, part)) } }
@@ -189,6 +192,50 @@ class SettingsActivity : Activity() {
             choice(this, "Otwórz Music Assistant", { "" }) { startActivity(Intent(context, MusicActivity::class.java)) }
         }
     }
+
+    private fun lock(column: LinearLayout) {
+        section(column, "Własny ekran nad blokadą").apply {
+            choice(this, "Pokazuj po włączeniu ekranu", { onOff(app.prefs.ownLock) }) { toggleLock() }
+            choice(this, "Stan domu", { app.lockEntities().size.let { if (it == 0) "Nic" else "$it" } }) { pickLock() }
+            choice(this, "Podgląd", { "" }) { startActivity(LockActivity.intent(context)) }
+            if (Navigation.isXiaomi) choice(this, "Zgody w HyperOS", {
+                when (LockScreen.allowed(context)) {
+                    true -> "Nadane"
+                    false -> "Brakuje"
+                    null -> "Sprawdź"
+                }
+            }) { LockScreen.openPermissions(context) }
+        }
+        section(column, "Systemowa blokada").apply {
+            choice(this, "Żywa tapeta z pogodą", { "" }) { WallpaperActivity.live(this@SettingsActivity) }
+        }
+    }
+
+    private fun toggleLock() {
+        if (app.prefs.ownLock) {
+            app.prefs.ownLock = false
+            return
+        }
+        if (!HomeRole.isDefault(this)) {
+            toast("Najpierw ustaw launcher jako ekran główny")
+            return
+        }
+        app.prefs.ownLock = true
+        if (LockScreen.allowed(this) != true) Sheet.message(
+            this, "Potrzebne dwie zgody",
+            "HyperOS musi pozwolić launcherowi pokazać się na zablokowanym ekranie. W „Inne uprawnienia” włącz:\n\n" +
+                "• Pokaż na ekranie blokady\n• Otwieraj nowe okna, gdy działa w tle\n\n" +
+                "Systemowa blokada zostaje: kod i odcisk działają jak dotąd.",
+            "Otwórz zgody",
+        ) { LockScreen.openPermissions(this) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickLock() = startActivityForResult(
+        Intent(this, SelectActivity::class.java).putExtra(SelectActivity.TITLE, "Dom na blokadzie")
+            .putExtra(SelectActivity.CHOSEN, app.lockEntities().toTypedArray()),
+        REQUEST_LOCK,
+    )
 
     private fun gestures(column: LinearLayout) {
         section(column, null).apply {
@@ -381,7 +428,14 @@ class SettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val id = data?.getStringArrayExtra(SelectActivity.IDS)?.firstOrNull() ?: return
+        val ids = data?.getStringArrayExtra(SelectActivity.IDS) ?: return
+        if (requestCode == REQUEST_LOCK) {
+            if (ids.size > LOCK_LIMIT) toast("Na blokadzie zmieści się $LOCK_LIMIT, reszta pominięta")
+            app.prefs.lockEntities = ids.take(LOCK_LIMIT)
+            labels.forEach { it() }
+            return
+        }
+        val id = ids.firstOrNull() ?: return
         if (requestCode == REQUEST_ENTITY) picking?.let { app.prefs.setGesture(it, GestureAction.ENTITY + id) }
         labels.forEach { it() }
     }
@@ -512,6 +566,8 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val REQUEST_ENTITY = 20
+        private const val REQUEST_LOCK = 21
+        private const val LOCK_LIMIT = 6
         private const val PART = "part"
 
         /** null: spis działów. */

@@ -52,8 +52,9 @@ class SelectActivity : Activity() {
         Themes.style(this, home = false)
         super.onCreate(savedInstanceState)
         val single = intent.getBooleanExtra(SINGLE, false)
+        if (savedInstanceState == null) intent.getStringArrayExtra(CHOSEN)?.let { chosen += it }
         val column = Ui.column(this)
-        column.addView(Ui.text(this, if (single) "Wybierz element" else "Dodaj kafelki", 28f), Ui.wide(this, 16))
+        column.addView(Ui.text(this, intent.getStringExtra(TITLE) ?: if (single) "Wybierz element" else "Dodaj kafelki", 28f), Ui.wide(this, 16))
         search = EditText(this).apply {
             hint = "Szukaj"
             setTextColor(Ui.TEXT)
@@ -118,8 +119,10 @@ class SelectActivity : Activity() {
     }
 
     private fun showCount() {
-        add.visibility = if (chosen.isEmpty()) View.GONE else View.VISIBLE
-        add.text = "Dodaj na pulpit (${chosen.size})"
+        // Zmiana wcześniejszego wyboru może też oznaczać „nic”
+        val change = intent.hasExtra(CHOSEN)
+        add.visibility = if (chosen.isEmpty() && !change) View.GONE else View.VISIBLE
+        add.text = if (change) "Zapisz (${chosen.size})" else "Dodaj na pulpit (${chosen.size})"
     }
 
     private fun filter() {
@@ -133,6 +136,10 @@ class SelectActivity : Activity() {
 
     companion object {
         const val IDS = "ids"
+
+        /** Własny nagłówek i encje zaznaczone na początku. */
+        const val TITLE = "title"
+        const val CHOSEN = "chosen"
 
         /** Wybór jednej encji, od razu po dotknięciu. */
         const val SINGLE = "single"

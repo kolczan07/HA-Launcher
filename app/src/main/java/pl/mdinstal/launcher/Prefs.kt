@@ -90,6 +90,21 @@ class Prefs(context: Context) {
         get() = text("music_server")
         set(value) = put("music_server", value)
 
+    /** Własny ekran nad systemową blokadą, patrz [LockActivity]. */
+    var ownLock: Boolean
+        get() = store.getBoolean("own_lock", false)
+        set(value) = store.edit().putBoolean("own_lock", value).apply()
+
+    /** Encje pokazywane na blokadzie; null: jeszcze nie wybierano. */
+    var lockEntities: List<String>?
+        get() = if (store.contains("lock_entities")) text("lock_entities").split(' ').filter { it.isNotEmpty() } else null
+        set(value) = put("lock_entities", value.orEmpty().joinToString(" "))
+
+    /** Zapis klasy [Sky]. */
+    var sky: String
+        get() = text("sky")
+        set(value) = put("sky", value)
+
     /** Kształt ikon, patrz [IconShape]. */
     var iconShape: String
         get() = text("icon_shape")

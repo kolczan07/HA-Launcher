@@ -10,6 +10,7 @@ Launcher na telefon z Androidem (10+) z panelem Home Assistant.
 - **Pokoje:** obszary z Home Assistant otwierane jak folder
 - **Czat:** rozmowa z asystentem Home Assistant (Assist) na pulpicie
 - **Muzyka:** ekran i odtwarzacz na pulpit dla Music Assistant (przez integrację w Home Assistant)
+- **Ekran blokady:** własny ekran z pogodą, muzyką i podglądem domu oraz żywa tapeta według pory dnia i pogody
 - **Wykresy:** historia czujnika z 24 godzin lub 7 dni
 - **Wygląd:** styl Pixel z kolorami tapety, własne tapety, motywy, kolor akcentu i paczki ikon
 

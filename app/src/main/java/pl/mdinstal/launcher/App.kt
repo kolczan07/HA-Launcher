@@ -25,6 +25,8 @@ class App : Application() {
         private set
     lateinit var art: Art
         private set
+    lateinit var sky: Sky
+        private set
     lateinit var board: Board
         private set
 
@@ -51,6 +53,7 @@ class App : Application() {
         assistant = Assistant(ha)
         music = Music(ha, entities, prefs)
         art = Art(prefs)
+        sky = Sky(prefs)
         ha.addListener {
             if (it != HaClient.Status.ONLINE) {
                 history.reset()
@@ -66,8 +69,18 @@ class App : Application() {
             if (prefs.board.isNotEmpty()) saveBoard()
         }
         apps.start()
+        entities.addListener { sky.update(weatherId()?.let { entities[it] }) }
+        LockScreen.register(this)
         thread(name = "cleanup") { Updater.cleanUp(this) }
     }
+
+    /** Pogoda wybrana przy zegarze na pulpicie. */
+    fun weatherId(): String? = board.items.firstOrNull { it.type == Type.CLOCK && it.key.startsWith("weather.") }?.key
+
+    /** Bez wyboru w ustawieniach: pierwsze czujniki z pulpitu. */
+    fun lockEntities(): List<String> = prefs.lockEntities ?: board.items
+        .filter { it.type == Type.TILE && it.key.substringBefore('.') in setOf("sensor", "climate", "water_heater", "binary_sensor") }
+        .map { it.key }.distinct().take(4)
 
     /** Po zmianie tapety albo trybu nocnego; ikony też mają barwy z tapety. */
     fun refreshColors() {

@@ -22,6 +22,12 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
+    <!-- Ciemne tło: ekran blokady nie może błysnąć przy budzeniu telefonu -->
+    <style name="Theme.App.Lock">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- Pulpit pokazuje tapetę telefonu -->
     <style name="Theme.App.Home">
         <item name="android:windowBackground">@android:color/transparent</item>

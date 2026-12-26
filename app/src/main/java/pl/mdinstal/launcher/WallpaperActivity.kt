@@ -2,6 +2,7 @@ package pl.mdinstal.launcher
 
 import android.app.Activity
 import android.app.WallpaperManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -35,6 +36,7 @@ class WallpaperActivity : Activity() {
                 marginStart = Ui.dp(context, 10)
             })
         }, Ui.wide(this, 16))
+        column.addView(Ui.button(this, "Żywa tapeta z pogodą") { live(this) }, Ui.wide(this, 10))
         list = Ui.column(this)
         column.addView(list, Ui.wide(this, 6))
         column.addView(View(this), Ui.wide(this, 24))
@@ -189,7 +191,17 @@ class WallpaperActivity : Activity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
-    private companion object {
-        const val REQUEST_PHOTOS = 30
+    companion object {
+        private const val REQUEST_PHOTOS = 30
+
+        /** Systemowy podgląd, w którym wybiera się pulpit albo blokadę. */
+        fun live(activity: Activity) {
+            val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(activity, LiveWallpaper::class.java),
+            )
+            runCatching { activity.startActivity(intent) }
+                .recoverCatching { activity.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }
+                .onFailure { Toast.makeText(activity, "Telefon nie obsługuje żywych tapet", Toast.LENGTH_LONG).show() }
+        }
     }
 }
