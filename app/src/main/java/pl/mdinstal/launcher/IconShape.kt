@@ -11,11 +11,11 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 
-/** Wspólny kształt ikon aplikacji. [corner]: promień rogu jako część rozmiaru. */
-enum class IconShape(val key: String, val title: String, private val corner: Float) {
-    CIRCLE("circle", "Koła", 0.5f),
-    ROUNDED("rounded", "Zaokrąglone", 0.28f),
-    SYSTEM("system", "Jak w telefonie", 0f);
+/** Wspólny kształt ikon aplikacji. [corner]: promień rogu jako część rozmiaru, [filled]: patrz [solidBox]. */
+enum class IconShape(val key: String, val title: String, private val corner: Float, val filled: Float) {
+    CIRCLE("circle", "Koła", 0.5f, 0.74f),
+    ROUNDED("rounded", "Zaokrąglone", 0.28f, 0.81f),
+    SYSTEM("system", "Jak w telefonie", 0f, 1f);
 
     fun apply(resources: Resources, icon: Drawable, size: Int): Drawable {
         if (this == SYSTEM) return icon
@@ -36,7 +36,11 @@ enum class IconShape(val key: String, val title: String, private val corner: Flo
             val full = tile(icon, size)
             if (full != null) {
                 // Xiaomi oddaje ikony już przycięte: rozciągamy je na cały kształt
-                canvas.drawBitmap(full.first, full.second, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                // Powiększona kopia pod spodem wypełnia rogi, gdy ikona jest okrąglejsza od naszego kształtu
+                val extra = size / 5
+                canvas.drawBitmap(full.first, full.second, Rect(-extra, -extra, size + extra, size + extra), paint)
+                canvas.drawBitmap(full.first, full.second, Rect(0, 0, size, size), paint)
             } else {
                 // Ikona o dowolnym kształcie trafia na jasną podkładkę
                 canvas.drawColor(Color.WHITE)
@@ -57,7 +61,7 @@ enum class IconShape(val key: String, val title: String, private val corner: Flo
         icon.draw(Canvas(bitmap))
         val pixels = IntArray(size * size)
         bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-        val box = solidBox(pixels, size, if (this == CIRCLE) 0.74f else 0.88f) ?: return null
+        val box = solidBox(pixels, size, filled) ?: return null
         // Odrobina zapasu obcina cienką obwódkę na krawędzi
         val trim = (box[2] - box[0]) / 40 + 1
         return bitmap to Rect(box[0] + trim, box[1] + trim, box[2] - trim, box[3] - trim)

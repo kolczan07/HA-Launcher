@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -15,6 +16,7 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Telephony
+import android.util.DisplayMetrics
 import android.telecom.TelecomManager
 import android.view.View
 import java.text.Collator
@@ -109,7 +111,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
                     label = info.label.toString(),
                     icon = pack?.icon(info.componentName)?.let { context.packageManager.getUserBadgedIcon(it, user) }
                         ?: context.packageManager.getUserBadgedIcon(
-                            shape.apply(context.resources, info.getIcon(0) ?: info.getBadgedIcon(0), size), user
+                            shape.apply(context.resources, icon(info, shape), size), user
                         ),
                     component = info.componentName,
                     user = user,
@@ -117,6 +119,20 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             }
         }.filter { it.component.packageName != context.packageName }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
+    }
+
+    /**
+     * Ikona wprost z plików aplikacji. System oddaje na Xiaomi ikonę z motywu telefonu, więc każda zmiana
+     * motywu zmieniałaby też wygląd launchera; bierzemy ją tylko przy kształcie „Jak w telefonie”.
+     */
+    private fun icon(info: LauncherActivityInfo, shape: IconShape): Drawable {
+        val own = if (shape == IconShape.SYSTEM) null else runCatching {
+            val manager = context.packageManager
+            val id = manager.getActivityInfo(info.componentName, 0).iconResource
+            manager.getResourcesForApplication(info.applicationInfo)
+                .getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
+        }.getOrNull()
+        return own ?: info.getIcon(0) ?: info.getBadgedIcon(0)
     }
 
     /** Okno aplikacji wyrasta z ikony [from]; przy uruchomieniu gestem animację dobiera system. */
