@@ -58,6 +58,16 @@ class Workspace(context: Context) : ViewGroup(context) {
         onScroll(position)
     }
 
+    /** Nowa strona przed pierwszą; widok zostaje na tej samej treści. */
+    fun insertLeft(cells: CellLayout) {
+        slide?.cancel()
+        for (i in 0 until childCount) cells(i)?.shift()
+        addView(cells, 0)
+        page++
+        scrollTo(scrollX + width, 0)
+        onPage()
+    }
+
     fun cells(index: Int): CellLayout? = getChildAt(index) as? CellLayout
 
     fun show(target: Int, animate: Boolean = true) {

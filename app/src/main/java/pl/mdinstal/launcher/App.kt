@@ -30,6 +30,7 @@ class App : Application() {
 
     fun saveBoard() {
         prefs.board = board.serialize()
+        prefs.mainPage = board.main
         watchDesktop()
     }
 
@@ -58,7 +59,7 @@ class App : Application() {
             }
         }
         apps = Apps(this, prefs)
-        board = Board.parse(prefs.board)
+        board = Board.parse(prefs.board, prefs.mainPage)
         apps.onRemoved = { name, profile ->
             board.removePackage(name, profile)
             // Pusty zapis oznacza pierwsze uruchomienie, więc go nie zastępujemy

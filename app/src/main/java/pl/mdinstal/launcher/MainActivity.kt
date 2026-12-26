@@ -131,6 +131,7 @@ class MainActivity : Activity() {
         applyInsets()
         setContentView(root)
         render()
+        workspace.show(board.main, animate = false)
     }
 
     /** Pulpit rozmywa się i przygasa pod listą aplikacji, jak pod paskiem powiadomień. */
@@ -280,11 +281,11 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Przycisk ekranu głównego zawsze wraca na pierwszą stronę
+        // Przycisk ekranu głównego zawsze wraca na stronę główną
         endResize()
         drawer.hide()
         folder.hide()
-        workspace.show(0)
+        workspace.show(board.main)
     }
 
     @Deprecated("Deprecated in Java")
@@ -294,7 +295,7 @@ class MainActivity : Activity() {
             resize != null -> endResize()
             drawer.isOpen -> drawer.hide()
             folder.isOpen -> folder.hide()
-            else -> workspace.show(0)
+            else -> workspace.show(board.main)
         }
     }
 
@@ -323,9 +324,30 @@ class MainActivity : Activity() {
     }
 
     private fun changed() {
-        board.closeGaps()
+        val move = board.closeGaps()
+        // Zniknięcie pustej strony po lewej przesuwa numery pozostałych
+        val here = move(workspace.page)
+        before = before.mapValues { it.value.copy(page = move(it.value.page)) }
         app.saveBoard()
         render()
+        if (here != workspace.page) workspace.show(here, animate = false)
+    }
+
+    private fun insertLeft(): Boolean {
+        if (!board.insertLeft()) return false
+        before = before.mapValues { (_, item) -> if (item.page < 0) item else item.copy(page = item.page + 1) }
+        workspace.insertLeft(page(0))
+        return true
+    }
+
+    private fun addLeft() {
+        if (!insertLeft()) {
+            toast("Nie da się dodać więcej ekranów")
+            return
+        }
+        app.saveBoard()
+        workspace.show(0)
+        toast("Dodaj tu coś, bo pusty ekran sam zniknie")
     }
 
     private fun page(index: Int) = CellLayout(this, index).apply {
@@ -713,6 +735,8 @@ class MainActivity : Activity() {
         dropUninstall.visibility = if (current.item.type == Type.APP) View.VISIBLE else View.GONE
         dropRemove.text = if (current.fromDrawer) "Anuluj" else "Usuń"
         dropBar.visibility = View.VISIBLE
+        // Puste strony po obu stronach; pustą usuwa najbliższe odświeżenie
+        insertLeft()
         // Dodatkowa pusta strona na końcu; znika przy najbliższym odświeżeniu, jeśli nic na nią nie trafi
         if (workspace.childCount < Board.MAX_PAGES) {
             workspace.addView(page(workspace.childCount))
@@ -873,9 +897,10 @@ class MainActivity : Activity() {
 
     private fun desktopMenu() {
         fun action(icon: Int, label: String, run: () -> Unit) = Sheet.Action(icon, label) { attempt(label, run) }
+        val here = workspace.page
         Sheet.menu(
             this, "Pulpit",
-            listOf(
+            listOfNotNull(
                 action(R.drawable.ic_bulb, "Dodaj kafelek z domu", ::pickTiles),
                 action(R.drawable.ic_room, "Dodaj pokój", ::pickRoom),
                 action(R.drawable.ic_widgets, "Dodaj widżet", ::pickWidget),
@@ -896,6 +921,12 @@ class MainActivity : Activity() {
                     } else {
                         toast("Brak miejsca na pulpicie")
                     }
+                },
+                action(R.drawable.ic_page_left, "Dodaj ekran po lewej", ::addLeft),
+                if (here == board.main) null else action(R.drawable.ic_home, "Ustaw ten ekran jako główny") {
+                    board.makeMain(here)
+                    app.saveBoard()
+                    toast("Tu wróci przycisk ekranu głównego")
                 },
                 action(R.drawable.ic_image, "Tapety") {
                     startActivity(Intent(this, WallpaperActivity::class.java))

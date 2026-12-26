@@ -11,7 +11,15 @@ import android.view.View
 import android.view.ViewGroup
 
 /** Jedna strona pulpitu albo dok: rozkłada elementy na siatce. */
-class CellLayout(context: Context, val page: Int) : ViewGroup(context) {
+class CellLayout(context: Context, page: Int) : ViewGroup(context) {
+    /** Numer strony; rośnie, gdy po lewej przybywa ekran. */
+    var page = page
+        private set
+
+    fun shift() {
+        page++
+    }
+
     private val cols = Board.cols(page)
     private val rows = Board.rows(page)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Themes.alpha(Ui.ACCENT, 0x55) }

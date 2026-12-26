@@ -27,11 +27,15 @@ data class Item(
 }
 
 /** Układ pulpitu i jego reguły; bez zależności od widoków Androida. */
-class Board(items: List<Item> = emptyList()) {
+class Board(items: List<Item> = emptyList(), main: Int = 0) {
+    /** Strona, na którą wraca przycisk ekranu głównego; pozostałe mogą być po obu jej stronach. */
+    var main: Int = main
+        private set
+
     var items: List<Item> = items
         private set
 
-    val pageCount: Int get() = (items.maxOfOrNull { it.page } ?: 0).coerceAtLeast(0) + 1
+    val pageCount: Int get() = maxOf(items.maxOfOrNull { it.page } ?: 0, main) + 1
 
     operator fun get(id: Int): Item? = items.firstOrNull { it.id == id }
 
@@ -41,10 +45,11 @@ class Board(items: List<Item> = emptyList()) {
     fun entityIds(): Set<String> =
         items.filter { it.type == Type.TILE || it.type == Type.CLOCK && '.' in it.key }.map { it.key }.toSet()
 
-    fun copy() = Board(items)
+    fun copy() = Board(items, main)
 
     fun restore(other: Board) {
         items = other.items
+        main = other.main
     }
 
     private fun nextId() = (items.maxOfOrNull { it.id } ?: 0) + 1
@@ -143,10 +148,26 @@ class Board(items: List<Item> = emptyList()) {
             .forEach { setFolder(it, it.apps.filterNot(::gone)) }
     }
 
-    /** Usuwa puste strony między pełnymi. */
-    fun closeGaps() {
-        val used = items.map { it.page }.filter { it >= 0 }.distinct().sorted()
-        items = items.map { if (it.page < 0) it else it.copy(page = used.indexOf(it.page)) }
+    /** Usuwa puste strony poza główną. Zwraca nowy numer strony dla starego. */
+    fun closeGaps(): (Int) -> Int {
+        val used = (items.map { it.page }.filter { it >= 0 } + main).distinct().sorted()
+        // Z usuniętej strony przechodzi się na sąsiednią
+        val move = { old: Int -> if (old < 0) old else used.count { it < old }.coerceAtMost(used.size - 1) }
+        items = items.map { it.copy(page = move(it.page)) }
+        main = move(main)
+        return move
+    }
+
+    /** Pusta strona przed wszystkimi. false: stron jest już najwięcej, ile można. */
+    fun insertLeft(): Boolean {
+        if (pageCount >= MAX_PAGES) return false
+        items = items.map { if (it.page < 0) it else it.copy(page = it.page + 1) }
+        main++
+        return true
+    }
+
+    fun makeMain(page: Int) {
+        main = page.coerceIn(0, MAX_PAGES - 1)
     }
 
     private fun replace(item: Item) {
@@ -175,7 +196,7 @@ class Board(items: List<Item> = emptyList()) {
         fun rows(page: Int) = if (page == DOCK) 1 else ROWS
 
         /** Uszkodzony zapis daje pusty pulpit zamiast awarii przy każdym starcie. */
-        fun parse(text: String): Board = runCatching {
+        fun parse(text: String, main: Int = 0): Board = runCatching {
             val array = JSONArray(text)
             Board((0 until array.length()).map { index ->
                 val json = array.getJSONObject(index)
@@ -186,7 +207,7 @@ class Board(items: List<Item> = emptyList()) {
                     json.getString("key"), json.getString("name"),
                     (0 until apps.length()).map { apps.getString(it) },
                 )
-            })
+            }, main.coerceIn(0, MAX_PAGES - 1))
         }.getOrDefault(Board())
     }
 }

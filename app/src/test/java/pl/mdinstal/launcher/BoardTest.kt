@@ -90,6 +90,33 @@ class BoardTest {
     }
 
     @Test
+    fun addsPagesLeftOfMain() {
+        val board = Board()
+        assertTrue(board.drop(app("a"), 0, 0, 0))
+        assertTrue(board.insertLeft())
+        assertEquals(1, board.main)
+        assertEquals(1, board.items.single().page)
+        // Nieużyta strona znika, a główna wraca na swój numer
+        assertEquals(0, board.closeGaps()(1))
+        assertEquals(0, board.main)
+        assertTrue(board.insertLeft())
+        assertTrue(board.drop(app("b"), 0, 0, 0))
+        assertEquals(1, board.closeGaps()(1))
+        assertEquals(1, board.main)
+        assertEquals(2, board.pageCount)
+    }
+
+    @Test
+    fun keepsEmptyMainPage() {
+        val board = Board()
+        assertTrue(board.insertLeft())
+        assertTrue(board.drop(app("a"), 0, 0, 0))
+        board.closeGaps()
+        assertEquals(1, board.main)
+        assertEquals(2, board.pageCount)
+    }
+
+    @Test
     fun savesAndClosesEmptyPages() {
         val board = Board()
         assertTrue(board.drop(app("a"), 0, 2, 3))

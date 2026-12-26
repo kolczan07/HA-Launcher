@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         get() = text("board")
         set(value) = put("board", value)
 
+    /** Numer strony głównej, patrz [Board.main]. */
+    var mainPage: Int
+        get() = store.getInt("main_page", 0)
+        set(value) = store.edit().putInt("main_page", value).apply()
+
     /** Grupy na liście aplikacji: nazwa i klucze aplikacji. */
     var groups: Map<String, List<String>>
         get() {
