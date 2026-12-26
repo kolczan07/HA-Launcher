@@ -458,7 +458,7 @@ class MainActivity : Activity() {
             Type.APP -> appView(item)
             Type.FOLDER -> folderView(item)
             Type.TILE -> Tiles.create(this, item, app.history).also { fresh += it }.view.apply {
-                setOnClickListener { tapTile(item.key) }
+                setOnClickListener { tapTile(item.key, it) }
             }
             Type.CHAT -> Chat.card(this, item, app.assistant).also { chats = chats + it }.view.apply {
                 setOnClickListener { showChat(item.id) }
@@ -513,7 +513,8 @@ class MainActivity : Activity() {
 
     // Kafelki domu
 
-    private fun tapTile(id: String) {
+    /** [from]: dotknięty kafelek; przy nim otwiera się dymek. */
+    private fun tapTile(id: String, from: View? = null) {
         val entity = app.entities[id]
         if (app.ha.status != HaClient.Status.ONLINE || entity == null) {
             when {
@@ -529,7 +530,7 @@ class MainActivity : Activity() {
             "camera" -> camera(entity)
             in EntityRows.DOOR ->
                 if (entity.state == "unavailable") toast(EntityRows.NONE) else rows.confirm(entity)
-            else -> control(id)
+            else -> control(id, from)
         }
     }
 
@@ -542,7 +543,7 @@ class MainActivity : Activity() {
             action == GestureAction.MUSIC -> openMusic()
             action.startsWith(GestureAction.APP) ->
                 app.apps[action.removePrefix(GestureAction.APP)]?.let { open(it) } ?: toast("Aplikacja niedostępna")
-            else -> GestureAction.entity(action)?.let(::tapTile)
+            else -> GestureAction.entity(action)?.let { tapTile(it) }
         }
     }
 
@@ -701,18 +702,52 @@ class MainActivity : Activity() {
         sheet.show()
     }
 
-    /** Okno ze sterowaniem jedną encją. */
-    private fun control(id: String) {
-        val row = rows.create(id)
+    /** Stan albo sterowanie jedną encją w dymku przy kafelku [from]; bez kafelka, np. z gestu, w oknie od dołu. */
+    private fun control(id: String, from: View? = null) {
         val extras = app.entities[id]?.let { EntityExtras(this, app).create(it) }
+        val near = from?.takeIf { it.isAttachedToWindow }?.let(::bounds)
+        if (near != null && extras == null && id.substringBefore('.') in READ_ONLY) {
+            val state = Ui.text(this, "", 16f)
+            val name = Ui.text(this, "", 12f, Ui.MUTED)
+            val text = Ui.column(this).apply {
+                setPadding(Ui.dp(context, 4), 0, Ui.dp(context, 4), 0)
+                addView(state)
+                addView(name)
+            }
+            liveBubble({ Bubble.note(root, near, text) }) {
+                val entity = app.entities[id]
+                state.text = entity?.let { EntityRows.describe(it) } ?: EntityRows.NONE
+                name.text = entity?.name ?: id
+            }
+            return
+        }
+        val row = rows.create(id)
+        if (near != null) {
+            // Karta w dymku byłaby ramką w ramce
+            row.view.background = null
+            row.view.minimumHeight = 0
+            val side = Ui.dp(this, 6)
+            row.view.setPadding(side, side, side, side)
+        }
         val box = Ui.column(this).apply {
             addView(row.view)
             extras?.let { addView(it.view) }
         }
-        showLive(null, box) {
+        val update = {
             row.update(app.entities[id])
             extras?.update?.invoke(app.entities[id])
+            Unit
         }
+        if (near != null) liveBubble({ Bubble.panel(root, near, box) }, update) else showLive(null, box, update)
+    }
+
+    /** Dymek odświeżany przy każdej zmianie stanów; [update] przed pokazaniem, żeby znany był rozmiar. */
+    private fun liveBubble(show: () -> PopupWindow, update: () -> Unit) {
+        bubble?.dismiss()
+        val listener = Entities.Listener { update() }
+        app.entities.addListener(listener)
+        update()
+        bubble = show().apply { setOnDismissListener { app.entities.removeListener(listener) } }
     }
 
     private fun camera(entity: Entity) {
@@ -873,7 +908,7 @@ class MainActivity : Activity() {
         val item = current.item
         val actions = ArrayList<Sheet.Action>()
         if (item.type == Type.TILE) {
-            actions += Sheet.Action(R.drawable.ic_tune, "Steruj") { control(item.key) }
+            actions += Sheet.Action(R.drawable.ic_tune, "Steruj") { control(item.key, current.view) }
             actions += Sheet.Action(R.drawable.ic_edit, "Zmień nazwę") {
                 ask("Nazwa kafelka", item.name) { name ->
                     board.rename(item.id, name)
@@ -915,8 +950,12 @@ class MainActivity : Activity() {
             actions += Sheet.Action(R.drawable.ic_info, "Informacje") { app.apps.info(found) }
             actions += Sheet.Action(R.drawable.ic_delete, "Odinstaluj") { uninstall(found) }
         }
-        val at = position(current.view)
-        popup(Rect(at[0], at[1], at[0] + current.view.width, at[1] + current.view.height), actions)
+        popup(bounds(current.view), actions)
+    }
+
+    private fun bounds(view: View): Rect {
+        val at = position(view)
+        return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
     }
 
     private fun popup(near: Rect, actions: List<Sheet.Action>) {
@@ -1146,6 +1185,9 @@ class MainActivity : Activity() {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private companion object {
+        /** Encje, które tylko coś pokazują. */
+        val READ_ONLY = setOf("sensor", "binary_sensor", "weather")
+
         const val REQUEST_TILES = 10
         const val PENDING = "widget"
         const val NO_WEATHER = "none"
