@@ -376,6 +376,8 @@ class SettingsActivity : Activity() {
         fun insets(activity: Activity, view: View) {
             val side = Ui.dp(activity, 16)
             view.setPadding(side, 0, side, 0)
+            // Przy trzech przyciskach system dokłada pod nimi własne tło
+            activity.window.isNavigationBarContrastEnforced = false
             if (android.os.Build.VERSION.SDK_INT < 30) return
             activity.window.setDecorFitsSystemWindows(false)
             view.setOnApplyWindowInsetsListener { target, insets ->

@@ -5,7 +5,9 @@ import android.content.Context
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -14,6 +16,7 @@ import android.widget.EditText
 import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import kotlin.math.abs
 
 /** Lista aplikacji z grupami i wspólną wyszukiwarką telefonu i domu. */
 @SuppressLint("ViewConstructor")
@@ -104,7 +107,8 @@ class Drawer(
             size.marginEnd = Ui.dp(context, 8)
             chips.addView(it, size)
         }
-        chip("Wszystkie", group == null) { choose(null) }
+        // Bez grup nie ma czego odejmować, więc zostają wszystkie aplikacje
+        chip(if (groups.isEmpty()) "Wszystkie" else "Nieprzypisane", group == null) { choose(null) }
         groups.keys.forEach { name ->
             chip(name, group == name) { choose(name) }.setOnLongClickListener {
                 editGroup(name)
@@ -121,14 +125,65 @@ class Drawer(
         grid.setSelection(0)
     }
 
+    /** Sąsiednia grupa po przesunięciu w bok; na końcach nic się nie dzieje. */
+    private fun turn(way: Int) {
+        val tabs = listOf<String?>(null) + app.prefs.groups.keys
+        val next = tabs.indexOf(group) + way
+        if (next !in tabs.indices) return
+        choose(tabs[next])
+        grid.translationX = way * width * 0.35f
+        grid.alpha = 0f
+        grid.animate().translationX(0f).alpha(1f).setDuration(200).start()
+        // Wybrana grupa mogła być poza ekranem
+        chipBar.post { chips.getChildAt(next)?.let { chipBar.smoothScrollTo(it.left - (chipBar.width - it.width) / 2, 0) } }
+    }
+
+    // Nie więcej: powyżej tego progu lista zaczyna przewijanie i nie oddaje już gestu
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+
+    /** W bok zmienia grupę, a w dół od początku listy wraca na pulpit. */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                // Pasek grup przewija się sam, a przy szukaniu grup nie ma
+                if (downY < grid.top || search.text.isNotBlank()) return false
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                    turn(if (dx < 0) 1 else -1)
+                    return true
+                }
+                if (dy > slop && dy > abs(dx) * 1.5f && !grid.canScrollVertically(-1)) {
+                    hide()
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // Reszta przechwyconego gestu nie robi już nic więcej
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = true
+
     private fun filter() {
         val query = search.text.toString()
         chipBar.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
-        // Szukanie zawsze obejmuje wszystkie aplikacje
-        val members = group?.takeIf { query.isBlank() }?.let { name ->
-            app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toSet()
+        val groups = app.prefs.groups
+        fun members(keys: List<String>) = keys.mapNotNull { app.apps[it]?.key }.toSet()
+        val name = group
+        shown = when {
+            // Szukanie zawsze obejmuje wszystkie aplikacje
+            query.isNotBlank() -> app.apps.search(query)
+            name != null -> members(groups[name].orEmpty()).let { own -> app.apps.all.filter { it.key in own } }
+            else -> members(groups.values.flatten()).let { taken -> app.apps.all.filter { it.key !in taken } }
         }
-        shown = app.apps.search(query).filter { members == null || it.key in members }
         adapter.notifyDataSetChanged()
     }
 

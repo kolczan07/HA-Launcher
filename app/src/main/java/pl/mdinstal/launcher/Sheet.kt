@@ -64,6 +64,7 @@ class Sheet(
         pad(0, 0)
         setContentView(screen)
         window?.apply {
+            isNavigationBarContrastEnforced = false
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

@@ -165,6 +165,8 @@ class MainActivity : Activity() {
     }
 
     private fun applyInsets() {
+        // Przy trzech przyciskach system dokłada pod nimi własne tło
+        window.isNavigationBarContrastEnforced = false
         val side = Ui.dp(this, 10)
         fun apply(left: Int, top: Int, right: Int, bottom: Int, keyboard: Int) {
             desktop.setPadding(left + side, top, right + side, bottom)
