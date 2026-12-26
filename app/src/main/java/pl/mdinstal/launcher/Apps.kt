@@ -101,6 +101,7 @@ class Apps(private val context: Context, private val prefs: Prefs) {
         val collator = Collator.getInstance(Locale("pl"))
         val pack = prefs.iconPack.takeIf { it.isNotEmpty() }?.let { IconPack.load(context, it) }
         val shape = IconShape.of(prefs)
+        val tonal = prefs.pixel && prefs.tonalIcons
         val size = Ui.dp(context, 60)
         return launcherApps.profiles.flatMap { user ->
             val serial = users.getSerialNumberForUser(user)
@@ -111,7 +112,8 @@ class Apps(private val context: Context, private val prefs: Prefs) {
                     label = info.label.toString(),
                     icon = pack?.icon(info.componentName)?.let { context.packageManager.getUserBadgedIcon(it, user) }
                         ?: context.packageManager.getUserBadgedIcon(
-                            shape.apply(context.resources, icon(info, shape), size), user
+                            (if (tonal) shape.tonal(context.resources, icon(info, shape), size)
+                            else shape.apply(context.resources, icon(info, shape), size)), user
                         ),
                     component = info.componentName,
                     user = user,

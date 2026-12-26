@@ -164,16 +164,18 @@ class FolderIcon(private val icons: List<Drawable>) : Drawable() {
 
     override fun draw(canvas: Canvas) {
         val size = bounds.width()
-        val radius = size * 0.28f
+        val radius = size * if (Ui.pixel) 0.5f else 0.28f
         canvas.drawRoundRect(
             bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(),
             radius, radius, paint,
         )
-        val gap = size / 9
-        val one = (size - 3 * gap) / 2
+        // W kole ikony muszą się zmieścić dalej od rogów
+        val edge = if (Ui.pixel) size / 6 else size / 9
+        val gap = if (Ui.pixel) size / 18 else size / 9
+        val one = (size - 2 * edge - gap) / 2
         icons.take(4).forEachIndexed { index, icon ->
-            val left = bounds.left + gap + (index % 2) * (one + gap)
-            val top = bounds.top + gap + (index / 2) * (one + gap)
+            val left = bounds.left + edge + (index % 2) * (one + gap)
+            val top = bounds.top + edge + (index / 2) * (one + gap)
             // Ta sama ikona może być jednocześnie widoczna na liście aplikacji
             val before = icon.copyBounds()
             icon.setBounds(left, top, left + one, top + one)

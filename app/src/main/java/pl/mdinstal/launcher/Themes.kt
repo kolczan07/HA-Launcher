@@ -2,6 +2,7 @@ package pl.mdinstal.launcher
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 
@@ -48,8 +49,57 @@ object Themes {
     private fun palette(text: String, muted: String, card: String, sheet: String, light: Boolean = false) =
         Palette(Color.parseColor(text), Color.parseColor(muted), Color.parseColor(card), Color.parseColor(sheet), light)
 
+    private var signature: List<Int> = emptyList()
+
+    /** Kolory systemowe zależą od tapety i trybu nocnego; porównanie wykrywa ich zmianę. */
+    private fun signature(context: Context, prefs: Prefs): List<Int> = when {
+        Build.VERSION.SDK_INT < 31 -> emptyList()
+        prefs.pixel || base(prefs) == Base.WALLPAPER -> listOf(
+            if (night(context)) 1 else 0, context.getColor(android.R.color.system_accent1_200),
+            context.getColor(android.R.color.system_accent2_200), context.getColor(android.R.color.system_neutral1_900),
+        )
+        else -> emptyList()
+    }
+
+    private fun night(context: Context) =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** Zmieniła się tapeta albo tryb nocny, więc kolory trzeba nałożyć od nowa. */
+    fun outdated(context: Context, prefs: Prefs) = signature(context, prefs) != signature
+
+    /** Kolory z tapety, jasne albo ciemne razem z telefonem; false: Android ich jeszcze nie ma. */
+    private fun pixel(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        fun color(id: Int) = context.getColor(id)
+        val night = night(context)
+        Ui.light = !night
+        if (night) {
+            Ui.TEXT = color(android.R.color.system_neutral1_50)
+            Ui.MUTED = color(android.R.color.system_neutral2_200)
+            Ui.CARD = alpha(color(android.R.color.system_neutral1_800), 0xF2)
+            Ui.SHEET = color(android.R.color.system_neutral1_900)
+            Ui.ACCENT = color(android.R.color.system_accent1_200)
+            Ui.ON_ACCENT = color(android.R.color.system_accent1_900)
+            Ui.ICON_BACK = color(android.R.color.system_accent2_800)
+            Ui.ICON_INK = color(android.R.color.system_accent1_100)
+        } else {
+            Ui.TEXT = color(android.R.color.system_neutral1_900)
+            Ui.MUTED = color(android.R.color.system_neutral2_700)
+            Ui.CARD = alpha(color(android.R.color.system_neutral1_50), 0xF7)
+            Ui.SHEET = color(android.R.color.system_neutral1_100)
+            Ui.ACCENT = color(android.R.color.system_accent1_600)
+            Ui.ON_ACCENT = color(android.R.color.system_accent1_0)
+            Ui.ICON_BACK = color(android.R.color.system_accent1_100)
+            Ui.ICON_INK = color(android.R.color.system_accent1_700)
+        }
+        return true
+    }
+
     fun apply(context: Context, prefs: Prefs) {
         version++
+        signature = signature(context, prefs)
+        Ui.pixel = prefs.pixel
+        if (prefs.pixel && pixel(context)) return
         val base = base(prefs)
         val colors = palette(context, base)
         Ui.TEXT = colors.text

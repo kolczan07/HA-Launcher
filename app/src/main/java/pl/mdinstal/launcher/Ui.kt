@@ -29,6 +29,13 @@ object Ui {
     var CARD = Color.parseColor("#B3182436")
     var SHEET = Color.parseColor("#F20E1726")
 
+    /** Styl telefonów Pixel, patrz [Prefs.pixel]. */
+    var pixel = false
+
+    /** Tło i znak ikon aplikacji w barwach tapety. */
+    var ICON_BACK = Color.parseColor("#23324D")
+    var ICON_INK = Color.parseColor("#D6E3FF")
+
     /** Jasny motyw: ciemne ikony paska stanu nad jasnym tłem. */
     var light = false
 

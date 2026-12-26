@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -88,6 +89,7 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        app.refreshColors()
         Themes.style(this, home = true)
         look = Themes.version
         super.onCreate(savedInstanceState)
@@ -165,8 +167,8 @@ class MainActivity : Activity() {
         dots = PageDots(this)
         workspace.onScroll = { dots.set(workspace.childCount, it) }
         val pill = Ui.row(this).apply {
-            background = Ui.pressable(context, Ui.CARD, 26)
-            setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0)
+            background = Ui.pressable(context, Ui.CARD, 27)
+            setPadding(Ui.dp(context, 18), 0, Ui.dp(context, if (Ui.pixel) 6 else 18), 0)
             val size = Ui.dp(context, 22)
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_search)
@@ -174,15 +176,32 @@ class MainActivity : Activity() {
             }, size, size)
             addView(Ui.text(context, "Szukaj w telefonie i domu", 15f, Ui.MUTED).apply {
                 setPadding(Ui.dp(context, 12), 0, 0, 0)
-            })
+            }, Ui.stretch())
+            if (Ui.pixel) addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_chat)
+                imageTintList = ColorStateList.valueOf(Ui.ACCENT)
+                val inner = Ui.dp(context, 12)
+                setPadding(inner, inner, inner, inner)
+                contentDescription = "Asystent domu"
+                setOnClickListener { showChat(0) }
+            }, Ui.dp(context, 48), Ui.dp(context, 48))
             setOnClickListener { drawer.show(keyboard = true) }
         }
         dock = CellLayout(this, Board.DOCK)
         desktop = Desktop(this, workspace).apply {
             addView(workspace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(dots, Ui.wide(context, 0, Ui.dp(context, 20)))
-            addView(pill, Ui.wide(context, 2, Ui.dp(context, 48)))
-            addView(dock, Ui.wide(context, 6, Ui.dp(context, 78)))
+            if (Ui.pixel) {
+                addView(dock, Ui.wide(context, 2, Ui.dp(context, 78)))
+                addView(pill, Ui.wide(context, 4, Ui.dp(context, 54)).apply {
+                    marginStart = Ui.dp(context, 8)
+                    marginEnd = marginStart
+                    bottomMargin = Ui.dp(context, 10)
+                })
+            } else {
+                addView(pill, Ui.wide(context, 2, Ui.dp(context, 48)))
+                addView(dock, Ui.wide(context, 6, Ui.dp(context, 78)))
+            }
         }
     }
 
@@ -237,6 +256,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        app.refreshColors()
         if (look != Themes.version) {
             // Zmiana motywu w ustawieniach; recreate() dokończy cykl życia za nas
             root.post { recreate() }
@@ -286,6 +306,13 @@ class MainActivity : Activity() {
         drawer.hide()
         folder.hide()
         workspace.show(board.main)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Przejście w tryb nocny przy otwartym pulpicie
+        app.refreshColors()
+        if (look != Themes.version) root.post { recreate() }
     }
 
     @Deprecated("Deprecated in Java")

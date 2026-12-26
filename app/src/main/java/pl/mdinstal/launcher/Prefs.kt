@@ -51,6 +51,16 @@ class Prefs(context: Context) {
         get() = text("accent")
         set(value) = put("accent", value)
 
+    /** Styl telefonów Pixel; własny motyw, akcent i kształt ikon czekają nietknięte na powrót. */
+    var pixel: Boolean
+        get() = store.getBoolean("pixel", false)
+        set(value) = store.edit().putBoolean("pixel", value).apply()
+
+    /** W stylu Pixel: ikony aplikacji w barwach tapety. */
+    var tonalIcons: Boolean
+        get() = store.getBoolean("tonal_icons", true)
+        set(value) = store.edit().putBoolean("tonal_icons", value).apply()
+
     /** Pakiet z paczką ikon; pusty: ikony systemowe. */
     var iconPack: String
         get() = text("icon_pack")

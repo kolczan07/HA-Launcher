@@ -32,21 +32,36 @@ class SettingsActivity : Activity() {
     private val onStatus = HaClient.Listener { showStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        app.refreshColors()
         Themes.style(this, home = false)
         super.onCreate(savedInstanceState)
         val column = Ui.column(this)
         column.addView(Ui.text(this, "Ustawienia", 30f), Ui.wide(this, 20))
 
         section(column, "Wygląd").apply {
-            addView(themes(), Ui.wide(context, 4))
-            if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) addView(accents(), Ui.wide(context, 14))
+            choice(this, "Styl", { if (app.prefs.pixel) "Pixel" else "Własny" }) {
+                pick("Styl", listOf("Własny", "Pixel: kolory z tapety"), if (app.prefs.pixel) 1 else 0) {
+                    app.prefs.pixel = it == 1
+                    restyle()
+                    app.apps.reload()
+                }
+            }
+            if (app.prefs.pixel) {
+                choice(this, "Ikony w kolorach tapety", { onOff(app.prefs.tonalIcons) }) {
+                    app.prefs.tonalIcons = !app.prefs.tonalIcons
+                    app.apps.reload()
+                }
+            } else {
+                addView(themes(), Ui.wide(context, 4))
+                if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) addView(accents(), Ui.wide(context, 14))
+            }
             choice(this, "Tapety", { "" }) {
                 startActivity(Intent(this@SettingsActivity, WallpaperActivity::class.java))
             }
             choice(this, "Ukryte aplikacje", {
                 app.prefs.hidden.count { app.apps[it] != null }.let { if (it == 0) "Brak" else "$it" }
             }) { pickHidden() }
-            choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
+            if (!app.prefs.pixel) choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
                 val shapes = IconShape.entries
                 pick("Kształt ikon", shapes.map { it.title }, shapes.indexOf(IconShape.of(app.prefs))) {
                     app.prefs.iconShape = shapes[it].key

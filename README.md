@@ -11,7 +11,7 @@ Launcher na telefon z Androidem (10+) z panelem Home Assistant.
 - **Czat:** rozmowa z asystentem Home Assistant (Assist) na pulpicie
 - **Muzyka:** ekran i odtwarzacz na pulpit dla Music Assistant (przez integrację w Home Assistant)
 - **Wykresy:** historia czujnika z 24 godzin lub 7 dni
-- **Wygląd:** własne tapety, motywy, kolor akcentu i paczki ikon
+- **Wygląd:** styl Pixel z kolorami tapety, własne tapety, motywy, kolor akcentu i paczki ikon
 
 Na HyperOS własne gesty nawigacji włącza się w ustawieniach launchera. Ukrycie przycisków systemowych wymaga
 jednorazowo: `adb shell pm grant pl.mdinstal.launcher android.permission.WRITE_SECURE_SETTINGS`

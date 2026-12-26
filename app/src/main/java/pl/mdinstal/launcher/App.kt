@@ -69,6 +69,13 @@ class App : Application() {
         thread(name = "cleanup") { Updater.cleanUp(this) }
     }
 
+    /** Po zmianie tapety albo trybu nocnego; ikony też mają barwy z tapety. */
+    fun refreshColors() {
+        if (!Themes.outdated(this, prefs)) return
+        Themes.apply(this, prefs)
+        if (prefs.pixel) apps.reload()
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private var holders = 0
     private val disconnect = Runnable { ha.stop() }

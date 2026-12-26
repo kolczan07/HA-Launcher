@@ -23,7 +23,54 @@ import java.util.Locale
 object ClockCard {
     private val POLISH = Locale("pl")
 
+    /** Jak na Pixelu: data i pogoda wprost na tapecie, a nad nimi zegar, gdy jest na niego miejsce. */
+    private fun glance(context: Context, item: Item, openWeather: () -> Unit): Tile {
+        fun shadow(view: TextView, size: Float) = view.apply {
+            textSize = size
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            maxLines = 1
+            setShadowLayer(12f, 0f, 2f, 0x99000000.toInt())
+        }
+        fun clock(format: String, size: Float) = shadow(TextClock(context).apply {
+            format24Hour = format
+            format12Hour = format
+        }, size)
+        val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(Color.WHITE) }
+        val now = shadow(TextView(context), 17f)
+        val sky = Ui.row(context).apply {
+            val size = Ui.dp(context, 24)
+            addView(icon, LinearLayout.LayoutParams(size, size).apply { marginEnd = Ui.dp(context, 8) })
+            addView(now)
+            minimumHeight = Ui.dp(context, 40)
+            visibility = View.GONE
+            setOnClickListener { openWeather() }
+        }
+        val content = Ui.column(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 14), 0)
+            if (item.h > 1) addView(clock("HH:mm", if (item.w > 2) 68f else 46f).apply {
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }, Ui.wide(context))
+            addView(clock(if (item.w > 2) "EEEE, d MMMM" else "EEE, d MMM", if (item.w > 2) 23f else 18f), Ui.wide(context, 4))
+            addView(sky, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        return Tile(item.key, FrameLayout(context).apply { addView(content) }) { entity, _ ->
+            val ready = entity != null && entity.available
+            sky.visibility = if (ready) View.VISIBLE else View.GONE
+            if (entity != null && ready) {
+                icon.setImageResource(Weather.icon(entity.state))
+                now.text = listOf(Weather.degrees(entity.number("temperature")), Weather.title(entity.state))
+                    .take(if (item.w > 2) 2 else 1).joinToString("  ")
+                sky.contentDescription = "Pogoda: ${now.text}"
+            }
+        }
+    }
+
     fun create(context: Context, item: Item, weather: Weather, openWeather: () -> Unit): Tile {
+        if (Ui.pixel) return glance(context, item, openWeather)
         val card = item.h > 1
         // Pod kartą jest zawsze ciemne niebo, niezależnie od motywu
         val ink = Color.WHITE
