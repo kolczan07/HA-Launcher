@@ -8,6 +8,7 @@ Launcher na telefon z Androidem (10+) z panelem Home Assistant.
 - **Przesunięcie w górę:** aplikacje z grupami i wyszukiwarką telefonu i domu
 - **Przesunięcie w dół:** powiadomienia (gesty można zmienić w ustawieniach)
 - **Pokoje:** obszary z Home Assistant otwierane jak folder
+- **Czat:** rozmowa z asystentem Home Assistant (Assist) na pulpicie
 - **Wykresy:** historia czujnika z 24 godzin lub 7 dni
 - **Wygląd:** motywy, kolor akcentu i paczki ikon
 

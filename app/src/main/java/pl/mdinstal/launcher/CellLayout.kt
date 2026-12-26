@@ -12,6 +12,7 @@ import android.view.ViewGroup
 
 /** Jedna strona pulpitu albo dok: rozkłada elementy na siatce. */
 class CellLayout(context: Context, val page: Int) : ViewGroup(context) {
+    private val cols = Board.cols(page)
     private val rows = Board.rows(page)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Themes.alpha(Ui.ACCENT, 0x55) }
     private var mark: Rect? = null
@@ -39,7 +40,7 @@ class CellLayout(context: Context, val page: Int) : ViewGroup(context) {
     fun add(view: View, item: Item) = addView(view, Params(item))
 
     fun cell(x: Int, y: Int, w: Int, h: Int) = Rect(
-        width * x / Board.COLS, height * y / rows, width * (x + w) / Board.COLS, height * (y + h) / rows
+        width * x / cols, height * y / rows, width * (x + w) / cols, height * (y + h) / rows
     )
 
     /** Podświetlenie miejsca upuszczenia; null je gasi. */
@@ -56,7 +57,7 @@ class CellLayout(context: Context, val page: Int) : ViewGroup(context) {
         for (i in 0 until childCount) {
             val item = (getChildAt(i).layoutParams as Params).item
             getChildAt(i).measure(
-                MeasureSpec.makeMeasureSpec(width * item.w / Board.COLS, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(width * item.w / cols, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height * item.h / rows, MeasureSpec.EXACTLY),
             )
         }

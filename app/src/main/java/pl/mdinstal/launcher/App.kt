@@ -19,6 +19,8 @@ class App : Application() {
         private set
     lateinit var weather: Weather
         private set
+    lateinit var assistant: Assistant
+        private set
     lateinit var board: Board
         private set
 
@@ -41,10 +43,12 @@ class App : Application() {
         entities = Entities(ha)
         history = History(ha)
         weather = Weather(ha)
+        assistant = Assistant(ha)
         ha.addListener {
             if (it != HaClient.Status.ONLINE) {
                 history.reset()
                 weather.reset()
+                assistant.lost()
             }
         }
         apps = Apps(this, prefs)

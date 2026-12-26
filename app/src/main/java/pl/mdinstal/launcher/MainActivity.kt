@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var widgets: Widgets
     private var resize: ResizeOverlay? = null
     private var tiles: List<Tile> = emptyList()
+    private var chats: List<Chat.Card> = emptyList()
+    private var openChat: (() -> Unit)? = null
     private var dialog: Sheet? = null
     private var look = 0
 
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
         app.entities.onError = { toast(it) }
         app.weather.onReady = ::updateTiles
         app.history.onReady = ::updateTiles
+        app.assistant.onChange = ::updateChats
         app.watchDesktop()
         app.hold()
         onApps()
@@ -228,6 +231,7 @@ class MainActivity : Activity() {
         app.entities.onError = null
         app.weather.onReady = {}
         app.history.onReady = {}
+        app.assistant.onChange = {}
         dialog?.closeNow()
         dialog = null
         app.release()
@@ -272,7 +276,7 @@ class MainActivity : Activity() {
     private fun firstRun() {
         if (app.prefs.board.isNotEmpty() || app.apps.all.isEmpty()) return
         board.add(Item(0, Type.CLOCK, w = Board.COLS, h = 2))
-        app.apps.defaultDock().take(Board.COLS).forEachIndexed { index, key ->
+        app.apps.defaultDock().take(Board.DOCK_COLS).forEachIndexed { index, key ->
             board.drop(Item(0, Type.APP, key = key), Board.DOCK, index, 0)
         }
         app.saveBoard()
@@ -296,6 +300,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         val fresh = ArrayList<Tile>()
+        chats = emptyList()
         val pages = board.pageCount
         while (workspace.childCount > pages) workspace.removeViewAt(workspace.childCount - 1)
         while (workspace.childCount < pages) workspace.addView(page(workspace.childCount))
@@ -305,6 +310,7 @@ class MainActivity : Activity() {
         }
         tiles = fresh
         updateTiles()
+        updateChats()
         if (workspace.page >= pages) workspace.show(pages - 1, animate = false) else showDots()
     }
 
@@ -327,6 +333,9 @@ class MainActivity : Activity() {
             Type.FOLDER -> folderView(item)
             Type.TILE -> Tiles.create(this, item, app.history).also { fresh += it }.view.apply {
                 setOnClickListener { tapTile(item.key) }
+            }
+            Type.CHAT -> Chat.card(this, item, app.assistant).also { chats = chats + it }.view.apply {
+                setOnClickListener { showChat(item.id) }
             }
             Type.ROOM -> Tiles.room(this, item).apply { setOnClickListener { openRoom(item) } }
             else -> ClockCard.create(this, item, app.weather) { openWeather(item.key) }.also { fresh += it }.view.apply {
@@ -498,6 +507,44 @@ class MainActivity : Activity() {
         dialog = Sheet(this, entity.name, ClockCard.forecast(this, entity, app.weather)).also { it.show() }
     }
 
+    // Asystent
+
+    private fun updateChats() {
+        chats.forEach { it.update() }
+        openChat?.invoke()
+    }
+
+    private fun showChat(id: Int) {
+        if (!app.prefs.configured) {
+            openSettings()
+            return
+        }
+        dialog?.dismiss()
+        val (sheet, update) = Chat.open(this, app.assistant) { board[id]?.key.orEmpty() }
+        dialog = sheet
+        openChat = update
+        sheet.setOnDismissListener { if (openChat === update) openChat = null }
+    }
+
+    private fun pickAssistant(id: Int) {
+        if (app.ha.status != HaClient.Status.ONLINE) {
+            toast("Brak połączenia z Home Assistant")
+            return
+        }
+        app.assistant.pipelines { found ->
+            if (isDestroyed) return@pipelines
+            if (found == null) {
+                toast("Nie udało się pobrać listy asystentów")
+                return@pipelines
+            }
+            val all = listOf("" to "Domyślny w Home Assistant") + found
+            Sheet.choice(this, "Asystent", all.map { it.second }, all.indexOfFirst { it.first == board[id]?.key }) {
+                board.setKey(id, all[it].first)
+                changed()
+            }
+        }
+    }
+
     /** Okno odświeżane przy każdej zmianie stanów. */
     private fun showLive(title: String?, content: View, update: () -> Unit) {
         dialog?.dismiss()
@@ -606,7 +653,7 @@ class MainActivity : Activity() {
         val at = position(layout)
         val w = if (layout === dock) 1 else item.w
         val h = if (layout === dock) 1 else item.h
-        val x = ((event.x - at[0]) / one.width() - w / 2f).roundToInt().coerceIn(0, Board.COLS - w)
+        val x = ((event.x - at[0]) / one.width() - w / 2f).roundToInt().coerceIn(0, Board.cols(layout.page) - w)
         val y = ((event.y - at[1]) / one.height() - h / 2f).roundToInt().coerceIn(0, Board.rows(layout.page) - h)
         return Triple(layout, x, y)
     }
@@ -689,8 +736,12 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (item.type == Type.CHAT) {
+            actions += Sheet.Action(R.drawable.ic_chat, "Wybierz asystenta") { pickAssistant(item.id) }
+            actions += Sheet.Action(R.drawable.ic_delete, "Wyczyść rozmowę") { app.assistant.clear() }
+        }
         if (item.type == Type.CLOCK) actions += Sheet.Action(R.drawable.ic_weather, "Pogoda") { pickWeather(item.id) }
-        if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK)) {
+        if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK, Type.CHAT)) {
             actions += Sheet.Action(R.drawable.ic_resize, "Zmień rozmiar") { startResize(item.id) }
         }
         if (current.fromDrawer) {
@@ -719,6 +770,7 @@ class MainActivity : Activity() {
             Type.TILE -> item.name.ifEmpty { app.entities[item.key]?.name ?: item.key }
             Type.WIDGET -> "Widżet"
             Type.CLOCK -> "Zegar"
+            Type.CHAT -> "Asystent"
             else -> item.name
         }
         Sheet.menu(this, title, actions.map { Sheet.Action(it.icon, it.label) { attempt("Menu", it.run) } })
@@ -739,6 +791,10 @@ class MainActivity : Activity() {
                         changed()
                         findWeather()
                     }
+                },
+                action(R.drawable.ic_chat, "Dodaj czat asystenta") {
+                    if (board.add(Item(0, Type.CHAT, w = Board.COLS, h = 2), workspace.page) != null) changed()
+                    else toast("Brak miejsca na pulpicie")
                 },
                 action(R.drawable.ic_image, "Zmień tapetę") {
                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))

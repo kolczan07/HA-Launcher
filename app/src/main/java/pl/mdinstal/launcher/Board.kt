@@ -4,10 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM }
+enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM, CHAT }
 
 /**
- * Element pulpitu. [key]: aplikacja, encja, obszar HA, numer widżetu albo pogoda zegara; [apps]: zawartość folderu.
+ * Element pulpitu. [key]: aplikacja, encja, obszar HA, numer widżetu, pogoda zegara albo asystent czatu; [apps]: zawartość folderu.
  * [page] równe [Board.DOCK] oznacza dok.
  */
 data class Item(
@@ -50,10 +50,10 @@ class Board(items: List<Item> = emptyList()) {
     private fun nextId() = (items.maxOfOrNull { it.id } ?: 0) + 1
 
     private fun free(list: List<Item>, page: Int, x: Int, y: Int, w: Int, h: Int): Boolean =
-        x >= 0 && y >= 0 && x + w <= COLS && y + h <= rows(page) && list.none { it.overlaps(page, x, y, w, h) }
+        x >= 0 && y >= 0 && x + w <= cols(page) && y + h <= rows(page) && list.none { it.overlaps(page, x, y, w, h) }
 
     private fun nearest(list: List<Item>, item: Item): Pair<Int, Int>? =
-        (0 until rows(item.page)).flatMap { row -> (0 until COLS).map { it to row } }
+        (0 until rows(item.page)).flatMap { row -> (0 until cols(item.page)).map { it to row } }
             .filter { free(list, item.page, it.first, it.second, item.w, item.h) }
             .minByOrNull { abs(it.first - item.x) + abs(it.second - item.y) }
 
@@ -80,7 +80,7 @@ class Board(items: List<Item> = emptyList()) {
         if (page == DOCK && moved.type in setOf(Type.WIDGET, Type.CLOCK)) return false
         val w = if (page == DOCK) 1 else moved.w
         val h = if (page == DOCK) 1 else moved.h
-        val left = x.coerceIn(0, COLS - w)
+        val left = x.coerceIn(0, cols(page) - w)
         val top = y.coerceIn(0, rows(page) - h)
         val others = items.filter { it.id != moved.id }
         val under = others.filter { it.overlaps(page, left, top, w, h) }
@@ -165,9 +165,12 @@ class Board(items: List<Item> = emptyList()) {
 
     companion object {
         const val COLS = 4
+        const val DOCK_COLS = 5
         const val ROWS = 6
         const val DOCK = -1
         const val MAX_PAGES = 9
+
+        fun cols(page: Int) = if (page == DOCK) DOCK_COLS else COLS
 
         fun rows(page: Int) = if (page == DOCK) 1 else ROWS
 

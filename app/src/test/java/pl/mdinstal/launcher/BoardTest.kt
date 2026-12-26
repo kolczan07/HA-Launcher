@@ -12,7 +12,7 @@ class BoardTest {
     private fun valid(board: Board) {
         val items = board.items
         items.forEach { item ->
-            assertTrue(item.x >= 0 && item.x + item.w <= Board.COLS)
+            assertTrue(item.x >= 0 && item.x + item.w <= Board.cols(item.page))
             assertTrue(item.y >= 0 && item.y + item.h <= Board.rows(item.page))
             assertFalse(items.any { it.id != item.id && it.overlaps(item.page, item.x, item.y, item.w, item.h) })
         }
@@ -99,5 +99,16 @@ class BoardTest {
         assertEquals(board.items, Board.parse(board.serialize()).items)
         assertEquals(0, Board.parse("zepsute").items.size)
         assertNull(board[99])
+    }
+
+    @Test
+    fun dockHoldsFiveAndDesktopFour() {
+        val board = Board()
+        repeat(5) { assertTrue(board.drop(app("d$it"), Board.DOCK, it, 0)) }
+        assertEquals(listOf(0, 1, 2, 3, 4), board.on(Board.DOCK).map { it.x })
+        assertFalse(board.drop(Item(0, Type.CHAT, w = 4, h = 2), Board.DOCK, 4, 0))
+        assertTrue(board.drop(app("p"), 0, 4, 0))
+        assertEquals(3, board.on(0).single().x)
+        valid(board)
     }
 }

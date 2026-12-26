@@ -37,6 +37,9 @@ class Sheet(
     private val heading: TextView = Ui.text(context, title ?: "", 20f)
     private var closing = false
 
+    /** Rozmowa trzyma się końca także po wysunięciu klawiatury. */
+    var stickToEnd = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         shade.setBackgroundColor(Color.parseColor("#99000000"))
@@ -53,6 +56,13 @@ class Sheet(
         panel.addView(ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(content)
+            if (stickToEnd) {
+                val down = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                    if (bottom - top != oldBottom - oldTop) post { scrollTo(0, content.height) }
+                }
+                addOnLayoutChangeListener(down)
+                content.addOnLayoutChangeListener(down)
+            }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             // Waga oddaje miejsce stopce, a wysokość i tak wynika z treści
             height = LinearLayout.LayoutParams.WRAP_CONTENT
