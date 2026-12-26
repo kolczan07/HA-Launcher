@@ -224,7 +224,7 @@ class SettingsActivity : Activity() {
         if (LockScreen.allowed(this) != true) Sheet.message(
             this, "Potrzebne dwie zgody",
             "HyperOS musi pozwolić launcherowi pokazać się na zablokowanym ekranie. W „Inne uprawnienia” włącz:\n\n" +
-                "• Pokaż na ekranie blokady\n• Otwieraj nowe okna, gdy działa w tle\n\n" +
+                "• Pokaż na ekranie blokady\n• Otwieraj nowe okna podczas działania w tle\n\nNazwy mogą się trochę różnić. " +
                 "Systemowa blokada zostaje: kod i odcisk działają jak dotąd.",
             "Otwórz zgody",
         ) { LockScreen.openPermissions(this) }

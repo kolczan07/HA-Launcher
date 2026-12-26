@@ -54,9 +54,15 @@ class LockActivity : Activity() {
         if (status == HaClient.Status.ONLINE) app.music.load { if (!isDestroyed) update() }
     }
 
-    /** Odblokowanie odciskiem kończy ten ekran bez przesuwania. */
-    private val unlocked = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = finish()
+    private val onForecast: () -> Unit = { update() }
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
+            // Odblokowanie odciskiem kończy ten ekran bez przesuwania
+            Intent.ACTION_USER_PRESENT -> finish()
+            Intent.ACTION_SCREEN_ON -> wake()
+            else -> sleep()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +70,10 @@ class LockActivity : Activity() {
         super.onCreate(savedInstanceState)
         Ui.fast(window)
         setShowWhenLocked(true)
-        registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+        registerReceiver(screen, IntentFilter(Intent.ACTION_USER_PRESENT).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
         scene = LandscapeView(this).apply { set(app.sky.condition) }
         panel = Ui.column(this).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -149,15 +158,30 @@ class LockActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        // System uruchamia ten ekran już przy gaszeniu; bez światła nie ma czego odświeżać
-        if (!getSystemService(PowerManager::class.java).isInteractive) return
+        wake()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        wake()
+    }
+
+    override fun onStop() {
+        sleep()
+        super.onStop()
+    }
+
+    /** Kolejność zdarzeń przy budzeniu zależy od telefonu, więc zaczyna to, które przyjdzie pierwsze. */
+    private fun wake() {
+        // Ekran otwiera się już przy gaszeniu telefonu; bez światła nie ma czego odświeżać
+        if (holding || isFinishing || !getSystemService(PowerManager::class.java).isInteractive) return
         if (Build.VERSION.SDK_INT >= 30) window.insetsController?.hide(WindowInsets.Type.navigationBars())
         leaving = false
         place(0f)
         holding = true
         app.ha.addListener(onStatus)
         app.entities.addListener(onEntities)
-        app.weather.onReady = ::update
+        app.weather.onReady = onForecast
         app.entities.watch(WATCH, app.lockEntities().toSet() + setOfNotNull(app.weatherId()))
         app.hold()
         if (app.ha.status == HaClient.Status.ONLINE) app.music.load { if (!isDestroyed) update() }
@@ -166,20 +190,19 @@ class LockActivity : Activity() {
         update()
     }
 
-    override fun onStop() {
-        if (holding) {
-            holding = false
-            app.ha.removeListener(onStatus)
-            app.entities.removeListener(onEntities)
-            app.weather.onReady = {}
-            app.entities.watch(WATCH, emptySet())
-            app.release()
-        }
-        super.onStop()
+    private fun sleep() {
+        if (!holding) return
+        holding = false
+        app.ha.removeListener(onStatus)
+        app.entities.removeListener(onEntities)
+        // Pulpit mógł już przejąć powiadomienia o prognozie
+        if (app.weather.onReady === onForecast) app.weather.onReady = {}
+        app.entities.watch(WATCH, emptySet())
+        app.release()
     }
 
     override fun onDestroy() {
-        unregisterReceiver(unlocked)
+        unregisterReceiver(screen)
         super.onDestroy()
     }
 
