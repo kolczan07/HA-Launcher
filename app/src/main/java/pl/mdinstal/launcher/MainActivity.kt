@@ -176,7 +176,7 @@ class MainActivity : Activity() {
             setOnClickListener { drawer.show(keyboard = true) }
         }
         dock = CellLayout(this, Board.DOCK)
-        desktop = Ui.column(this).apply {
+        desktop = Desktop(this, workspace).apply {
             addView(workspace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(dots, Ui.wide(context, 0, Ui.dp(context, 20)))
             addView(pill, Ui.wide(context, 2, Ui.dp(context, 48)))
