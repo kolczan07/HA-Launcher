@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM, CHAT }
+enum class Type { APP, TILE, WIDGET, FOLDER, CLOCK, ROOM, CHAT, MUSIC }
 
 /**
  * Element pulpitu. [key]: aplikacja, encja, obszar HA, numer widżetu, pogoda zegara albo asystent czatu; [apps]: zawartość folderu.

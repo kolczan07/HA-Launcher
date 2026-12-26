@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = text("icon_pack")
         set(value) = put("icon_pack", value)
 
+    /** Głośnik wybrany na ekranie muzyki. */
+    var musicPlayer: String
+        get() = text("music_player")
+        set(value) = put("music_player", value)
+
     /** Kształt ikon, patrz [IconShape]. */
     var iconShape: String
         get() = text("icon_shape")

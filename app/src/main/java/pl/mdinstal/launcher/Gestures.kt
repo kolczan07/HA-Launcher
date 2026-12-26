@@ -13,10 +13,12 @@ object GestureAction {
     const val DRAWER = "drawer"
     const val SEARCH = "search"
     const val NOTIFICATIONS = "notifications"
+    const val MUSIC = "music"
     const val APP = "app:"
     const val ENTITY = "entity:"
     val FIXED = listOf(
         NONE to "Nic", DRAWER to "Lista aplikacji", SEARCH to "Wyszukiwarka", NOTIFICATIONS to "Powiadomienia",
+        MUSIC to "Music Assistant",
     )
 
     fun entity(action: String): String? = if (action.startsWith(ENTITY)) action.removePrefix(ENTITY) else null

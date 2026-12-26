@@ -21,6 +21,10 @@ class App : Application() {
         private set
     lateinit var assistant: Assistant
         private set
+    lateinit var music: Music
+        private set
+    lateinit var art: Art
+        private set
     lateinit var board: Board
         private set
 
@@ -44,6 +48,8 @@ class App : Application() {
         history = History(ha)
         weather = Weather(ha)
         assistant = Assistant(ha)
+        music = Music(ha, entities, prefs)
+        art = Art(prefs)
         ha.addListener {
             if (it != HaClient.Status.ONLINE) {
                 history.reset()

@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         if (status == HaClient.Status.ONLINE) {
             drawer.loadHome()
             findWeather()
+            loadMusic()
         }
     }
 
@@ -407,6 +408,9 @@ class MainActivity : Activity() {
             Type.CHAT -> Chat.card(this, item, app.assistant).also { chats = chats + it }.view.apply {
                 setOnClickListener { showChat(item.id) }
             }
+            Type.MUSIC -> MusicCard.create(this, item, app) { toast("Nie udało się: $it") }.also { fresh += it }.view.apply {
+                setOnClickListener { openMusic() }
+            }
             Type.ROOM -> Tiles.room(this, item).apply { setOnClickListener { openRoom(item) } }
             else -> ClockCard.create(this, item, app.weather) { openWeather(item.key) }.also { fresh += it }.view.apply {
                 setOnClickListener { runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) } }
@@ -480,6 +484,7 @@ class MainActivity : Activity() {
             action == GestureAction.DRAWER -> drawer.show()
             action == GestureAction.SEARCH -> drawer.show(keyboard = true)
             action == GestureAction.NOTIFICATIONS -> openNotifications()
+            action == GestureAction.MUSIC -> openMusic()
             action.startsWith(GestureAction.APP) ->
                 app.apps[action.removePrefix(GestureAction.APP)]?.let { open(it) } ?: toast("Aplikacja niedostępna")
             else -> GestureAction.entity(action)?.let(::tapTile)
@@ -575,6 +580,16 @@ class MainActivity : Activity() {
         val entity = app.entities[id] ?: return
         dialog?.dismiss()
         dialog = Sheet(this, entity.name, ClockCard.forecast(this, entity, app.weather)).also { it.show() }
+    }
+
+    // Muzyka
+
+    private fun openMusic() = startActivity(Intent(this, MusicActivity::class.java))
+
+    /** Odtwarzacz na pulpicie potrzebuje listy głośników z HA. */
+    private fun loadMusic() {
+        if (app.ha.status != HaClient.Status.ONLINE || board.items.none { it.type == Type.MUSIC && it.w > 1 }) return
+        app.music.load { if (!isDestroyed) updateTiles() }
     }
 
     // Asystent
@@ -811,7 +826,7 @@ class MainActivity : Activity() {
             actions += Sheet.Action(R.drawable.ic_delete, "Wyczyść rozmowę") { app.assistant.clear() }
         }
         if (item.type == Type.CLOCK) actions += Sheet.Action(R.drawable.ic_weather, "Pogoda") { pickWeather(item.id) }
-        if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK, Type.CHAT)) {
+        if (item.page != Board.DOCK && item.type in setOf(Type.TILE, Type.WIDGET, Type.CLOCK, Type.CHAT, Type.MUSIC)) {
             actions += Sheet.Action(R.drawable.ic_resize, "Zmień rozmiar") { startResize(item.id) }
         }
         if (current.fromDrawer) {
@@ -841,6 +856,7 @@ class MainActivity : Activity() {
             Type.WIDGET -> "Widżet"
             Type.CLOCK -> "Zegar"
             Type.CHAT -> "Asystent"
+            Type.MUSIC -> "Muzyka"
             else -> item.name
         }
         Sheet.menu(this, title, actions.map { Sheet.Action(it.icon, it.label) { attempt("Menu", it.run) } })
@@ -865,6 +881,14 @@ class MainActivity : Activity() {
                 action(R.drawable.ic_chat, "Dodaj czat asystenta") {
                     if (board.add(Item(0, Type.CHAT, w = Board.COLS, h = 2), workspace.page) != null) changed()
                     else toast("Brak miejsca na pulpicie")
+                },
+                action(R.drawable.ic_playlist, "Dodaj odtwarzacz Music Assistant") {
+                    if (board.add(Item(0, Type.MUSIC, w = Board.COLS, h = 2), workspace.page) != null) {
+                        changed()
+                        loadMusic()
+                    } else {
+                        toast("Brak miejsca na pulpicie")
+                    }
                 },
                 action(R.drawable.ic_image, "Zmień tapetę") {
                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
