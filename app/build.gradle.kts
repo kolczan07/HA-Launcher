@@ -34,6 +34,8 @@ android {
     buildTypes {
         // Ten sam podpis w obu wariantach, więc debug i wydanie aktualizują się nawzajem
         debug {
+            // To ta wersja trafia na telefon, a tryb debugowania wyłącza optymalizacje Androida i animacje tną
+            isDebuggable = false
             if (ksFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
         release {

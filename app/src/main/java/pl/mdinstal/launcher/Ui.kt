@@ -12,6 +12,8 @@ import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
@@ -76,6 +78,29 @@ object Ui {
             press(this)
             setOnClickListener { onClick() }
         }
+
+    /** Najwyższe odświeżanie ekranu; bez tego telefon może trzymać aplikację na 60 Hz. */
+    @Suppress("DEPRECATION")
+    fun fast(window: Window) {
+        val display = window.windowManager.defaultDisplay
+        val now = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
+
+    /** [ready] tuż przed pierwszym narysowaniem, gdy rozmiary są już znane; [start] po nim, z czystą klatką. */
+    fun onFirstDraw(view: View, ready: () -> Unit, start: () -> Unit) {
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                ready()
+                view.post(start)
+                return true
+            }
+        })
+    }
 
     /** Pojawienie się z lekkim odbiciem. */
     fun pop(view: View, from: Float = 0.7f) {

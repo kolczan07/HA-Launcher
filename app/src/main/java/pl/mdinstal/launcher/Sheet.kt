@@ -47,6 +47,14 @@ class Sheet(
     private val heading: TextView = Ui.text(context, title ?: "", 20f)
     private var closing = false
 
+    /** 0: schowany pod ekranem, 1: wysunięty. */
+    private val spring = Spring(::place) { if (closing) closeNow() }
+
+    private fun place(value: Float) {
+        shade.alpha = value.coerceIn(0f, 1f)
+        panel.translationY = (1 - value).coerceAtLeast(0f) * panel.height
+    }
+
     /** Rozmowa trzyma się końca także po wysunięciu klawiatury. */
     var stickToEnd = false
 
@@ -84,6 +92,7 @@ class Sheet(
         pad(0, 0)
         setContentView(screen)
         window?.apply {
+            Ui.fast(this)
             isNavigationBarContrastEnforced = false
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
@@ -106,19 +115,19 @@ class Sheet(
                 }
             }
         }
-        shade.alpha = 0f
-        shade.animate().alpha(1f).setDuration(200).start()
-        panel.translationY = Ui.dp(context, 320).toFloat()
-        panel.animate().translationY(0f).setDuration(380).setInterpolator(DecelerateInterpolator(2.2f)).start()
         // Wiersze wjeżdżają jeden po drugim; dalsze i tak są poza ekranem
-        (content as? LinearLayout)?.let { list ->
-            for (index in 0 until minOf(list.childCount, 12)) {
-                list.getChildAt(index).apply {
-                    alpha = 0f
-                    translationY = Ui.dp(context, 26).toFloat()
-                    animate().alpha(1f).translationY(0f).setStartDelay(60L + index * 28L).setDuration(300)
-                        .setInterpolator(DecelerateInterpolator(1.8f)).start()
-                }
+        val lines = (content as? LinearLayout)?.let { list ->
+            (0 until minOf(list.childCount, 12)).map { list.getChildAt(it) }
+        }.orEmpty()
+        lines.forEach {
+            it.alpha = 0f
+            it.translationY = Ui.dp(context, 26).toFloat()
+        }
+        Ui.onFirstDraw(screen, ready = { if (!closing) spring.jump(0f) }) {
+            if (!closing) spring.go(1f, 17f)
+            lines.forEachIndexed { index, line ->
+                line.animate().alpha(1f).translationY(0f).setStartDelay(40L + index * 24L).setDuration(300)
+                    .setInterpolator(DecelerateInterpolator(1.8f)).start()
             }
         }
     }
@@ -146,10 +155,11 @@ class Sheet(
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> start = event.rawY
-                MotionEvent.ACTION_MOVE -> panel.translationY = (event.rawY - start).coerceAtLeast(0f)
+                MotionEvent.ACTION_MOVE ->
+                    if (!closing) spring.jump(1 - (event.rawY - start).coerceAtLeast(0f) / panel.height.coerceAtLeast(1))
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                     if (panel.translationY > Ui.dp(context, 70)) dismiss()
-                    else panel.animate().translationY(0f).setDuration(150).start()
+                    else if (!closing) spring.go(1f, 24f)
             }
             true
         }
@@ -167,8 +177,9 @@ class Sheet(
             closeNow()
             return
         }
-        shade.animate().alpha(0f).setDuration(160).start()
-        panel.animate().translationY(panel.height.toFloat()).setDuration(240).withEndAction { closeNow() }.start()
+        // Dotyk trafia już do ekranu pod spodem
+        window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        spring.go(0f, 30f)
     }
 
     /** Bez animacji, gdy ekran właśnie znika. */

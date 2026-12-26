@@ -5,8 +5,8 @@ import android.content.Context
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -25,7 +25,19 @@ class FolderView(
     private var item: Item? = null
     private var title: EditText? = null
 
-    val isOpen: Boolean get() = visibility == View.VISIBLE
+    var isOpen = false
+        private set
+
+    private var card: View? = null
+    private val spring = Spring(::place) { if (!isOpen) visibility = View.GONE }
+
+    private fun place(value: Float) {
+        alpha = value.coerceIn(0f, 1f)
+        card?.scaleX = 0.82f + 0.18f * value
+        card?.scaleY = 0.82f + 0.18f * value
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = isOpen && super.dispatchTouchEvent(event)
 
     init {
         visibility = View.GONE
@@ -62,12 +74,11 @@ class FolderView(
         }
         card.addView(ScrollView(context).apply { addView(grid) }, Ui.wide(context, 8))
         addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        this.card = card
+        isOpen = true
+        spring.jump(0f)
         visibility = View.VISIBLE
-        alpha = 0f
-        animate().alpha(1f).setDuration(140).start()
-        card.scaleX = 0.85f
-        card.scaleY = 0.85f
-        card.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
+        Ui.onFirstDraw(this, ready = {}) { if (isOpen) spring.go(1f, 22f) }
     }
 
     private fun icon(folder: Item, key: String, app: AppItem): View =
@@ -83,7 +94,8 @@ class FolderView(
     fun hide() {
         if (!isOpen) return
         // Widoki zostają do następnego otwarcia, bo jeden z nich może być właśnie przeciągany
-        visibility = View.GONE
+        isOpen = false
+        spring.go(0f, 30f)
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         val name = title?.text.toString().trim()
         item?.let { if (name.isNotEmpty() && name != it.name) rename(it, name) }

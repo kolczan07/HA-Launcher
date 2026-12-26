@@ -45,6 +45,8 @@ enum class IconShape(val key: String, val title: String, private val corner: Flo
                 icon.draw(canvas)
             }
         }
+        // Do pamięci grafiki od razu, a nie przy pierwszym pokazaniu
+        bitmap.prepareToDraw()
         return BitmapDrawable(resources, bitmap)
     }
 

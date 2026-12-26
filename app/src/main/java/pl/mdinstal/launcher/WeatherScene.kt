@@ -101,7 +101,11 @@ class WeatherScene(context: Context) : View(context) {
         if (Layer.RAIN in layers) rain(canvas)
         if (Layer.SNOW in layers) snow(canvas)
         if (Layer.LIGHTNING in layers) lightning(canvas)
-        if (pace > 0f) postInvalidateOnAnimation()
+        when {
+            pace <= 0f -> Unit
+            paused -> postInvalidateDelayed(150)
+            else -> postInvalidateOnAnimation()
+        }
     }
 
     private fun white(alpha: Int) {
@@ -203,6 +207,9 @@ class WeatherScene(context: Context) : View(context) {
     }
 
     companion object {
+        /** Podczas ruchu listy aplikacji scena czeka, żeby nie zabierać jej klatek. */
+        var paused = false
+
         private const val PLAY = 20_000L
         private const val SLOW = 2_500L
 

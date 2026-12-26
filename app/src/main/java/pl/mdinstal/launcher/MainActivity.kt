@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
@@ -65,7 +67,11 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Lista aplikacji, z której powstał obecny pulpit. */
+    private var drawn: List<AppItem>? = null
+
     private val onApps: () -> Unit = {
+        drawn = app.apps.all
         firstRun()
         // W trakcie przeciągania pulpit odświeży się po upuszczeniu
         if (drag == null) render()
@@ -108,12 +114,7 @@ class MainActivity : Activity() {
             editGroup = ::editGroup,
         )
         drawer.onToggle = ::barIcons
-        drawer.onProgress = { value ->
-            // Pulpit cofa się i znika, a przez moment widać samą tapetę pod listą
-            desktop.alpha = (1 - value * 1.6f).coerceAtLeast(0f)
-            desktop.scaleX = 1 - 0.08f * value
-            desktop.scaleY = 1 - 0.08f * value
-        }
+        drawer.onProgress = ::recede
         root = FrameLayout(this).apply {
             addView(desktop)
             addView(folder)
@@ -129,6 +130,21 @@ class MainActivity : Activity() {
         applyInsets()
         setContentView(root)
         render()
+    }
+
+    /** Pulpit rozmywa się i znika pod listą aplikacji, jak pod paskiem powiadomień. */
+    private fun recede(value: Float) {
+        val gone = (value / 0.65f).coerceAtMost(1f)
+        WeatherScene.paused = value > 0f
+        desktop.alpha = 1 - gone * gone
+        desktop.scaleX = 1 - 0.06f * value
+        desktop.scaleY = 1 - 0.06f * value
+        if (Build.VERSION.SDK_INT >= 31) {
+            val radius = gone * Ui.dp(this, 24)
+            desktop.setRenderEffect(
+                if (radius < 1f) null else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL)
+            )
+        }
     }
 
     private fun buildDesktop() {
@@ -233,7 +249,13 @@ class MainActivity : Activity() {
         app.assistant.onChange = ::updateChats
         app.watchDesktop()
         app.hold()
-        onApps()
+        if (drawn !== app.apps.all) {
+            onApps()
+        } else {
+            // Nic się nie zmieniło: budowanie pulpitu od nowa zacinałoby każdy powrót z aplikacji
+            updateTiles()
+            updateChats()
+        }
         enter()
     }
 

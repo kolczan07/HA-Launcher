@@ -69,12 +69,15 @@ object Themes {
     fun alpha(color: Int, alpha: Int) = (color and 0xFFFFFF) or (alpha shl 24)
 
     /** Wywołać przed super.onCreate. */
-    fun style(activity: Activity, home: Boolean) = activity.setTheme(
-        when {
-            home && Ui.light -> R.style.Theme_App_Home_Light
-            home -> R.style.Theme_App_Home
-            Ui.light -> R.style.Theme_App_Light
-            else -> R.style.Theme_App
-        }
-    )
+    fun style(activity: Activity, home: Boolean) {
+        activity.setTheme(
+            when {
+                home && Ui.light -> R.style.Theme_App_Home_Light
+                home -> R.style.Theme_App_Home
+                Ui.light -> R.style.Theme_App_Light
+                else -> R.style.Theme_App
+            }
+        )
+        Ui.fast(activity.window)
+    }
 }
