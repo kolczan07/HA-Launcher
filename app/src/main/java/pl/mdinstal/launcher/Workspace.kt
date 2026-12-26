@@ -15,6 +15,12 @@ class Workspace(context: Context) : ViewGroup(context) {
     var onSwipeUp: () -> Unit = {}
     var onSwipeDown: () -> Unit = {}
     var onPage: () -> Unit = {}
+
+    /** Gest w górę prowadzony palcem; false: zwykły gest [onSwipeUp]. */
+    var onPullStart: () -> Boolean = { false }
+    var onPull: (Float) -> Unit = {}
+    var onPullEnd: (Float) -> Unit = {}
+    private var pulling = false
     var page = 0
         private set
 
@@ -70,6 +76,7 @@ class Workspace(context: Context) : ViewGroup(context) {
         startScroll = scrollX
         horizontal = false
         vertical = false
+        pulling = false
         tracker?.recycle()
         tracker = VelocityTracker.obtain()
     }
@@ -85,7 +92,15 @@ class Workspace(context: Context) : ViewGroup(context) {
         }
         if (abs(dy) > slop * 2 && abs(dy) > abs(dx) * 1.5f) {
             vertical = true
-            if (dy < 0) onSwipeUp() else onSwipeDown()
+            if (dy > 0) {
+                onSwipeDown()
+            } else if (onPullStart()) {
+                pulling = true
+                // Od tego miejsca, żeby lista nie zaczynała skokiem
+                downY = event.y
+            } else {
+                onSwipeUp()
+            }
             return true
         }
         return false
@@ -103,12 +118,18 @@ class Workspace(context: Context) : ViewGroup(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 if (!horizontal && !vertical) claim(event)
+                if (pulling) onPull(downY - event.y)
                 if (horizontal) {
                     val last = ((childCount - 1) * width).coerceAtLeast(0)
                     scrollTo((startScroll + (downX - event.x).roundToInt()).coerceIn(0, last), 0)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (pulling) {
+                    pulling = false
+                    tracker?.computeCurrentVelocity(1000)
+                    onPullEnd(tracker?.yVelocity ?: 0f)
+                }
                 if (horizontal && width > 0) {
                     tracker?.computeCurrentVelocity(1000)
                     val speed = tracker?.xVelocity ?: 0f

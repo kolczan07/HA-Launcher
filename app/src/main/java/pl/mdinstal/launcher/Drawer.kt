@@ -1,15 +1,18 @@
 package pl.mdinstal.launcher
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -96,8 +99,15 @@ class Drawer(
         }
     }
 
-    private var closing = false
-    val isOpen: Boolean get() = visibility == View.VISIBLE && !closing
+    /** Otwarta albo właśnie się otwiera. */
+    var isOpen = false
+        private set
+
+    /** Wysunięcie od 0 do 1; pulpit przenika się z listą według tej samej wartości. */
+    var onProgress: (Float) -> Unit = {}
+    private var progress = 0f
+    private var slide: ValueAnimator? = null
+    private var pullStart = 0f
     var onToggle: (Boolean) -> Unit = {}
 
     /** Po zmianie aplikacji albo grup. */
@@ -163,7 +173,10 @@ class Drawer(
                     return true
                 }
                 if (dy > slop && dy > abs(dx) * 1.5f && !grid.canScrollVertically(-1)) {
-                    hide()
+                    pulling = true
+                    tracker = VelocityTracker.obtain()
+                    downY = event.y + translationY
+                    beginPull()
                     return true
                 }
             }
@@ -171,9 +184,29 @@ class Drawer(
         return false
     }
 
-    // Reszta przechwyconego gestu nie robi już nic więcej
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent) = true
+    private var pulling = false
+    private var tracker: VelocityTracker? = null
+
+    /** Dalszy ciąg pociągnięcia w dół; współrzędne liczone względem ekranu, bo sama lista się rusza. */
+    @SuppressLint("ClickableViewAccessibility", "Recycle")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!pulling) return true
+        val y = event.y + translationY
+        val moved = MotionEvent.obtain(event).apply { setLocation(event.x, y) }
+        tracker?.addMovement(moved)
+        moved.recycle()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> pull(downY - y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pulling = false
+                tracker?.computeCurrentVelocity(1000)
+                endPull(tracker?.yVelocity ?: 0f)
+                tracker?.recycle()
+                tracker = null
+            }
+        }
+        return true
+    }
 
     private fun filter() {
         val query = search.text.toString()
@@ -216,21 +249,76 @@ class Drawer(
         row.update(app.entities[row.id] ?: app.entities.catalog.firstOrNull { it.id == row.id })
     }
 
-    fun show(keyboard: Boolean = false) {
-        if (!isOpen) {
+    /** Droga palca, po której lista jest całkiem otwarta. */
+    private val reach: Float get() = (height * 0.55f).coerceAtLeast(1f)
+
+    private fun place(value: Float) {
+        progress = value.coerceIn(0f, 1f)
+        translationY = (1 - progress) * reach
+        // Lista nabiera krycia szybciej niż jedzie, żeby pod koniec nie prześwitywał pulpit
+        alpha = (progress * 1.5f).coerceAtMost(1f)
+        onProgress(progress)
+    }
+
+    private fun prepare() {
+        slide?.cancel()
+        if (visibility != View.VISIBLE) {
             refresh()
             grid.setSelection(0)
+            place(0f)
             visibility = View.VISIBLE
-            onToggle(true)
-            if (!closing) {
-                translationY = height * 0.5f
-                alpha = 0f
-            }
-            closing = false
-            animate().cancel()
-            animate().translationY(0f).alpha(1f).setDuration(OPEN).setInterpolator(DecelerateInterpolator(2f))
-                .withEndAction(null).start()
-            loadHome()
+        }
+        isOpen = true
+    }
+
+    /** Początek przeciągania palcem, w górę z pulpitu albo w dół z listy. */
+    fun beginPull() {
+        prepare()
+        pullStart = progress
+    }
+
+    /** [distance]: droga palca w górę w pikselach. */
+    fun pull(distance: Float) = place(pullStart + distance / reach)
+
+    /** Puszczenie palca; [speed] dodatnia w dół, w pikselach na sekundę. */
+    fun endPull(speed: Float) {
+        val fling = ViewConfiguration.get(context).scaledMinimumFlingVelocity * 6
+        val open = when {
+            speed < -fling -> true
+            speed > fling -> false
+            else -> progress > 0.4f
+        }
+        if (open) settle(true) else hide()
+    }
+
+    private fun settle(open: Boolean) {
+        val end = if (open) 1f else 0f
+        onToggle(open)
+        slide?.cancel()
+        if (open) loadHome()
+        var cancelled = false
+        slide = ValueAnimator.ofFloat(progress, end).apply {
+            // Krótsza droga trwa krócej, ale nigdy nie jest przeskokiem
+            duration = ((if (open) OPEN else CLOSE) * abs(end - progress)).toLong().coerceAtLeast(160)
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { place(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && !open) closed()
+                }
+            })
+            start()
+        }
+    }
+
+    fun show(keyboard: Boolean = false) {
+        if (!isOpen) {
+            prepare()
+            settle(true)
         }
         if (keyboard) {
             search.requestFocus()
@@ -241,24 +329,21 @@ class Drawer(
     /** Bez animacji przy otwieraniu aplikacji i przeciąganiu ikony, gdy pulpit musi być widoczny od razu. */
     fun hide(animated: Boolean = true) {
         if (!isOpen) return
-        closing = true
-        animate().cancel()
+        isOpen = false
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
-        onToggle(false)
         if (animated) {
-            animate().translationY(height * 0.5f).alpha(0f).setDuration(CLOSE)
-                .setInterpolator(AccelerateInterpolator(1.4f)).withEndAction(::closed).start()
+            settle(false)
         } else {
+            slide?.cancel()
+            onToggle(false)
             closed()
         }
     }
 
     private fun closed() {
-        // Lista mogła zostać otwarta ponownie w trakcie zamykania
-        if (!closing) return
+        place(0f)
         visibility = View.GONE
-        closing = false
         search.setText("")
     }
 
@@ -268,6 +353,6 @@ class Drawer(
 
         /** Czas wysuwania i chowania w milisekundach. */
         const val OPEN = 420L
-        const val CLOSE = 280L
+        const val CLOSE = 340L
     }
 }

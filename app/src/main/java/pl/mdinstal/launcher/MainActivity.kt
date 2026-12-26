@@ -106,6 +106,12 @@ class MainActivity : Activity() {
             editGroup = ::editGroup,
         )
         drawer.onToggle = ::barIcons
+        drawer.onProgress = { value ->
+            // Pulpit cofa się i znika, a przez moment widać samą tapetę pod listą
+            desktop.alpha = (1 - value * 1.6f).coerceAtLeast(0f)
+            desktop.scaleX = 1 - 0.08f * value
+            desktop.scaleY = 1 - 0.08f * value
+        }
         root = FrameLayout(this).apply {
             addView(desktop)
             addView(folder)
@@ -126,6 +132,13 @@ class MainActivity : Activity() {
     private fun buildDesktop() {
         workspace = Workspace(this)
         workspace.onSwipeUp = { perform(Gesture.UP) }
+        workspace.onPullStart = {
+            val list = app.prefs.gesture(Gesture.UP) == GestureAction.DRAWER
+            if (list) drawer.beginPull()
+            list
+        }
+        workspace.onPull = { drawer.pull(it) }
+        workspace.onPullEnd = { drawer.endPull(it) }
         workspace.onSwipeDown = { perform(Gesture.DOWN) }
         workspace.onPage = ::showDots
         dots = Ui.text(this, "", 12f, Color.WHITE).apply {
