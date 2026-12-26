@@ -53,6 +53,9 @@ class Drawer(
             it.numColumns = 4
             it.isVerticalScrollBarEnabled = false
             it.clipToPadding = false
+            // Przewijane ikony rozpływają się przy krawędzi, zamiast ucinać się pod zakładkami
+            it.isVerticalFadingEdgeEnabled = true
+            it.setFadingEdgeLength(Ui.dp(context, 36))
             it.setPadding(0, Ui.dp(context, 8), 0, Ui.dp(context, 24))
             it.adapter = adapter
             it.setOnItemClickListener { _, view, position, _ -> open(items[position], view) }
@@ -74,6 +77,8 @@ class Drawer(
     private val chips = Ui.row(context)
     private val chipBar = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength(Ui.dp(context, 28))
         addView(chips)
     }
 
