@@ -1,13 +1,13 @@
 package pl.mdinstal.launcher
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.AlphaAnimation
-import android.view.animation.Animation
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -112,11 +112,20 @@ object Chat {
     /** Dymek czekający na odpowiedź łagodnie pulsuje. */
     private fun wait(talk: LinearLayout) {
         val last = talk.getChildAt(talk.childCount - 1) ?: return
-        last.startAnimation(AlphaAnimation(1f, 0.35f).apply {
+        // Nie startAnimation: element usunięty w trakcie takiej animacji jest rysowany aż do jej końca,
+        // więc przy nieskończonej zostawałby na zawsze pod odpowiedzią
+        val pulse = ObjectAnimator.ofFloat(last, View.ALPHA, 1f, 0.35f).apply {
             duration = 650
-            repeatMode = Animation.REVERSE
-            repeatCount = Animation.INFINITE
+            // Dopiero po wejściu dymka, które też zmienia przezroczystość
+            startDelay = 280
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+        }
+        last.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) = pulse.cancel()
         })
+        pulse.start()
     }
 
     private fun lines(assistant: Assistant): List<Assistant.Message> = assistant.messages +
