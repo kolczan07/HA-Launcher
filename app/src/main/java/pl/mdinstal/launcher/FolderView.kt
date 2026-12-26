@@ -18,7 +18,7 @@ import android.widget.ScrollView
 class FolderView(
     context: Context,
     private val apps: Apps,
-    private val open: (AppItem) -> Unit,
+    private val open: (AppItem, View?) -> Unit,
     private val hold: (View, Item, String) -> Unit,
     private val rename: (Item, String) -> Unit,
 ) : FrameLayout(context) {
@@ -73,7 +73,7 @@ class FolderView(
     private fun icon(folder: Item, key: String, app: AppItem): View =
         Ui.appIcon(context, label = true).also { view ->
             Ui.bind(view, app)
-            view.setOnClickListener { open(app) }
+            view.setOnClickListener { open(app, view) }
             view.setOnLongClickListener {
                 hold(view, folder, key)
                 true

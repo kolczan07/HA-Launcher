@@ -1,9 +1,11 @@
 package pl.mdinstal.launcher
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.view.View
 import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -116,7 +119,18 @@ class Apps(private val context: Context, private val prefs: Prefs) {
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
-    fun open(app: AppItem) = launcherApps.startMainActivity(app.component, app.user, null, null)
+    /** Okno aplikacji wyrasta z ikony [from]; przy uruchomieniu gestem animację dobiera system. */
+    fun open(app: AppItem, from: View? = null) {
+        val icon = from?.findViewById<View>(R.id.app_icon) ?: from
+        val options = icon?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let {
+            ActivityOptions.makeClipRevealAnimation(it, 0, 0, it.width, it.height).toBundle()
+        }
+        val bounds = icon?.let { view ->
+            val at = IntArray(2).also(view::getLocationOnScreen)
+            Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
+        }
+        launcherApps.startMainActivity(app.component, app.user, bounds, options)
+    }
 
     fun info(app: AppItem) = launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
 

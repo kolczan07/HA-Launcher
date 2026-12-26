@@ -1,10 +1,12 @@
 package pl.mdinstal.launcher
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -30,6 +32,7 @@ class ChartView(context: Context, private val small: Boolean, private val unit: 
 
     fun set(values: List<Point>, color: Int = Ui.ACCENT) {
         if (values === source && color == this.color) return
+        val first = points.size < 2
         source = values
         this.color = color
         points = History.thin(values, if (small) 48 else 160)
@@ -38,8 +41,23 @@ class ChartView(context: Context, private val small: Boolean, private val unit: 
             val high = values.maxOf { it.value }
             contentDescription = "Wykres, od ${Format.value(low, unit)} do ${Format.value(high, unit)}"
         }
+        if (first && points.size >= 2) {
+            reveal?.cancel()
+            reveal = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 800
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    shown = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
         invalidate()
     }
+
+    private var reveal: ValueAnimator? = null
+    private var shown = 1f
 
     override fun onDraw(canvas: Canvas) {
         if (points.size < 2) return
@@ -72,6 +90,9 @@ class ChartView(context: Context, private val small: Boolean, private val unit: 
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         line.color = color
+        canvas.save()
+        canvas.clipRect(0f, 0f, width * shown, height.toFloat())
         canvas.drawPath(path, line)
+        canvas.restore()
     }
 }

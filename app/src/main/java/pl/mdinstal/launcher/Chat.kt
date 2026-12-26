@@ -6,6 +6,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -69,6 +71,7 @@ object Chat {
             addView(card)
             contentDescription = "Czat z asystentem"
         }
+        var count = lines(assistant).size
         return Card(frame) {
             if (item.h > 1) {
                 talk.removeAllViews()
@@ -76,6 +79,9 @@ object Chat {
                 if (shown.isEmpty()) talk.addView(Ui.text(context, "O co zapytać dom?", 15f, Ui.MUTED))
                 // Na widżecie mieszczą się tylko ostatnie wiadomości
                 shown.takeLast(item.h).forEach { talk.addView(bubble(context, it, short = true), side(context, it)) }
+                if (shown.size > count) arrive(talk)
+                count = shown.size
+                if (assistant.pending == "") wait(talk)
             }
         }
     }
@@ -92,6 +98,25 @@ object Chat {
         view.findViewById<TextView>(R.id.app_label).text = "Asystent"
         view.contentDescription = "Czat z asystentem"
         return Card(view) {}
+    }
+
+    /** Nowa wiadomość wyskakuje od swojej strony. */
+    private fun arrive(talk: LinearLayout) {
+        val last = talk.getChildAt(talk.childCount - 1) ?: return
+        last.alpha = 0f
+        last.translationY = Ui.dp(talk.context, 18).toFloat()
+        last.animate().alpha(1f).translationY(0f).setDuration(260).start()
+        Ui.pop(last, 0.85f)
+    }
+
+    /** Dymek czekający na odpowiedź łagodnie pulsuje. */
+    private fun wait(talk: LinearLayout) {
+        val last = talk.getChildAt(talk.childCount - 1) ?: return
+        last.startAnimation(AlphaAnimation(1f, 0.35f).apply {
+            duration = 650
+            repeatMode = Animation.REVERSE
+            repeatCount = Animation.INFINITE
+        })
     }
 
     private fun lines(assistant: Assistant): List<Assistant.Message> = assistant.messages +
@@ -157,6 +182,7 @@ object Chat {
         }
         val sheet = Sheet(context, "Asystent", talk, bar)
         sheet.stickToEnd = true
+        var count = lines(assistant).size
         val update = {
             talk.removeAllViews()
             val shown = lines(assistant)
@@ -164,6 +190,9 @@ object Chat {
                 talk.addView(Ui.text(context, "Zapytaj o dom albo poproś o włączenie czegoś.", 15f, Ui.MUTED))
             }
             shown.forEach { talk.addView(bubble(context, it, short = false), side(context, it)) }
+            if (shown.size > count) arrive(talk)
+            count = shown.size
+            if (assistant.pending == "") wait(talk)
         }
         update()
         sheet.show()

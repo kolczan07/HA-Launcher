@@ -29,7 +29,7 @@ class Drawer(
     context: Context,
     private val app: App,
     private val rows: EntityRows,
-    private val open: (AppItem) -> Unit,
+    private val open: (AppItem, View?) -> Unit,
     private val hold: (View, AppItem) -> Unit,
     private val editGroup: (String?) -> Unit,
 ) : LinearLayout(context) {
@@ -67,7 +67,7 @@ class Drawer(
         isVerticalScrollBarEnabled = false
         clipToPadding = false
         setPadding(0, Ui.dp(context, 8), 0, Ui.dp(context, 24))
-        setOnItemClickListener { _, _, position, _ -> open(shown[position]) }
+        setOnItemClickListener { _, view, position, _ -> open(shown[position], view) }
         setOnItemLongClickListener { _, view, position, _ ->
             hold(view, shown[position])
             true
@@ -94,7 +94,7 @@ class Drawer(
         })
         // Enter otwiera pierwszą aplikację; domem steruje się tylko dotykiem
         search.setOnEditorActionListener { _, _, _ ->
-            shown.firstOrNull()?.takeIf { search.text.isNotBlank() }?.let(open)
+            shown.firstOrNull()?.takeIf { search.text.isNotBlank() }?.let { open(it, null) }
             true
         }
     }

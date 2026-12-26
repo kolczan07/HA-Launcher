@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -30,7 +31,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var desktop: LinearLayout
     private lateinit var workspace: Workspace
-    private lateinit var dots: TextView
+    private lateinit var dots: PageDots
     private lateinit var dock: CellLayout
     private lateinit var dropBar: LinearLayout
     private lateinit var dropRemove: TextView
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
     private var openChat: (() -> Unit)? = null
     private var dialog: Sheet? = null
     private var look = 0
+    private var before: Map<Int, Item> = emptyMap()
 
     /** Trwające przeciąganie. [folder]: numer folderu, z którego pochodzi aplikacja. */
     private class Drag(val item: Item, val view: View, val folder: Int, val fromDrawer: Boolean) {
@@ -141,10 +143,8 @@ class MainActivity : Activity() {
         workspace.onPullEnd = { drawer.endPull(it) }
         workspace.onSwipeDown = { perform(Gesture.DOWN) }
         workspace.onPage = ::showDots
-        dots = Ui.text(this, "", 12f, Color.WHITE).apply {
-            gravity = Gravity.CENTER
-            setShadowLayer(6f, 0f, 1f, Color.BLACK)
-        }
+        dots = PageDots(this)
+        workspace.onScroll = { dots.set(workspace.childCount, it) }
         val pill = Ui.row(this).apply {
             background = Ui.pressable(context, Ui.CARD, 26)
             setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 18), 0)
@@ -234,6 +234,7 @@ class MainActivity : Activity() {
         app.watchDesktop()
         app.hold()
         onApps()
+        enter()
     }
 
     override fun onStop() {
@@ -319,17 +320,50 @@ class MainActivity : Activity() {
         while (workspace.childCount < pages) workspace.addView(page(workspace.childCount))
         layouts().forEach { layout ->
             layout.removeAllViews()
-            board.on(layout.page).forEach { item -> layout.add(create(item, fresh), item) }
+            board.on(layout.page).forEach { item ->
+                val view = create(item, fresh)
+                layout.add(view, item)
+                glide(view, layout, before[item.id], item)
+            }
         }
+        before = board.items.associateBy { it.id }
         tiles = fresh
         updateTiles()
         updateChats()
         if (workspace.page >= pages) workspace.show(pages - 1, animate = false) else showDots()
     }
 
+    /** Element jedzie ze starego miejsca, a nowy albo przeniesiony z innej strony wyskakuje. */
+    private fun glide(view: View, layout: CellLayout, old: Item?, now: Item) {
+        // Pierwsze rysowanie po starcie ma własną animację całego pulpitu
+        if (before.isEmpty() || layout.width == 0) return
+        if (old == null || old.page != now.page || old.type != now.type) {
+            Ui.pop(view)
+            return
+        }
+        if (old.x == now.x && old.y == now.y) return
+        val one = layout.cell(0, 0, 1, 1)
+        view.translationX = (old.x - now.x) * one.width().toFloat()
+        view.translationY = (old.y - now.y) * one.height().toFloat()
+        view.animate().translationX(0f).translationY(0f).setDuration(340)
+            .setInterpolator(DecelerateInterpolator(2f)).start()
+    }
+
+    /** Powrót na pulpit: całość delikatnie podjeżdża do przodu. */
+    private fun enter() {
+        if (drawer.isOpen) return
+        workspace.scaleX = 0.93f
+        workspace.scaleY = 0.93f
+        workspace.alpha = 0f
+        workspace.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(420)
+            .setInterpolator(DecelerateInterpolator(2f)).start()
+        dock.translationY = Ui.dp(this, 36).toFloat()
+        dock.animate().translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2f)).start()
+    }
+
     private fun showDots() {
         val count = workspace.childCount
-        dots.text = if (count < 2) "" else (0 until count).joinToString("  ") { if (it == workspace.page) "●" else "○" }
+        if (workspace.width > 0) dots.set(count, workspace.scrollX.toFloat() / workspace.width)
         dots.contentDescription = "Strona ${workspace.page + 1} z $count"
     }
 
@@ -367,7 +401,7 @@ class MainActivity : Activity() {
         val found = app.apps[item.key]
         if (found != null) {
             Ui.bind(view, found)
-            view.setOnClickListener { open(found) }
+            view.setOnClickListener { open(found, view) }
         } else if (app.apps.all.isNotEmpty()) {
             view.findViewById<ImageView>(R.id.app_icon).apply {
                 setImageResource(R.drawable.ic_apps)
@@ -424,7 +458,7 @@ class MainActivity : Activity() {
             action == GestureAction.SEARCH -> drawer.show(keyboard = true)
             action == GestureAction.NOTIFICATIONS -> openNotifications()
             action.startsWith(GestureAction.APP) ->
-                app.apps[action.removePrefix(GestureAction.APP)]?.let(::open) ?: toast("Aplikacja niedostępna")
+                app.apps[action.removePrefix(GestureAction.APP)]?.let { open(it) } ?: toast("Aplikacja niedostępna")
             else -> GestureAction.entity(action)?.let(::tapTile)
         }
     }
@@ -833,16 +867,17 @@ class MainActivity : Activity() {
         val names = byApp.keys.sortedBy { Search.normalize(it) }
         Sheet.menu(this, "Dodaj widżet", names.map { name ->
             val list = byApp.getValue(name)
-            Sheet.Action(R.drawable.ic_widgets, if (list.size == 1) name else "$name (${list.size})") {
-                if (list.size == 1) {
-                    attempt("Widżet") { widgets.request(list.single()) }
-                } else {
-                    Sheet.menu(this, name, list.map { info ->
-                        Sheet.Action(R.drawable.ic_widgets, info.loadLabel(packageManager)) {
-                            attempt("Widżet") { widgets.request(info) }
-                        }
-                    })
-                }
+            val owner = list.first().provider.packageName
+            val picture = app.apps.all.firstOrNull { it.component.packageName == owner }?.icon
+                ?: runCatching { packageManager.getApplicationIcon(owner) }.getOrNull()
+            Sheet.Action(R.drawable.ic_widgets, if (list.size == 1) name else "$name (${list.size})", picture) {
+                Sheet.menu(this, name, list.map { info ->
+                    val (w, h) = widgets.span(info)
+                    Sheet.Action(
+                        R.drawable.ic_widgets, info.loadLabel(packageManager), note = "$w × $h",
+                        load = { info.loadPreviewImage(this, 0) ?: info.loadIcon(this, 0) },
+                    ) { attempt("Widżet") { widgets.request(info) } }
+                })
             }
         })
     }
@@ -908,7 +943,7 @@ class MainActivity : Activity() {
         val all = app.apps.all
         val chosen = app.prefs.groups[name].orEmpty().mapNotNull { app.apps[it]?.key }.toSet()
         val on = BooleanArray(all.size) { all[it].key in chosen }
-        Sheet.multi(this, name, all.map { it.label }, on) {
+        Sheet.multi(this, name, all.map { it.label }, on, all.map { it.icon }) {
             app.prefs.groups = app.prefs.groups + (name to all.filterIndexed { index, _ -> on[index] }.map { it.key })
             drawer.choose(name)
         }
@@ -933,10 +968,13 @@ class MainActivity : Activity() {
 
     private fun ask(title: String, value: String, done: (String) -> Unit) = Sheet.ask(this, title, value, done)
 
-    private fun open(item: AppItem) = attempt(item.label) {
-        app.apps.open(item)
-        drawer.hide(animated = false)
-        folder.hide()
+    private fun open(item: AppItem, from: View? = null) = attempt(item.label) {
+        app.apps.open(item, from)
+        // Ikona musi jeszcze chwilę być na ekranie, bo z niej wyrasta okno aplikacji
+        root.postDelayed({
+            drawer.hide(animated = false)
+            folder.hide()
+        }, 350)
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))

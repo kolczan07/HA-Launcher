@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -201,8 +202,10 @@ class SettingsActivity : Activity() {
         }, Ui.wide(this))
     }
 
-    private fun pick(title: String, names: List<String>, current: Int, done: (Int) -> Unit) =
-        Sheet.choice(this, title, names, current) {
+    private fun pick(
+        title: String, names: List<String>, current: Int, pictures: List<Drawable> = emptyList(), done: (Int) -> Unit,
+    ) =
+        Sheet.choice(this, title, names, current, pictures) {
             done(it)
             labels.forEach { label -> label() }
         }
@@ -220,7 +223,7 @@ class SettingsActivity : Activity() {
                 in fixed.indices -> app.prefs.setGesture(gesture, fixed[which].first)
                 fixed.size -> {
                     val all = app.apps.all
-                    pick("Aplikacja", all.map { it.label }, -1) {
+                    pick("Aplikacja", all.map { it.label }, -1, all.map { it.icon }) {
                         app.prefs.setGesture(gesture, GestureAction.APP + all[it].key)
                     }
                 }

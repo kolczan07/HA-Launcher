@@ -40,8 +40,10 @@ object Tiles {
             view.background = shape
         }
 
-        fun set(next: Look) {
+        /** [icon] podskakuje, gdy coś się włącza lub zmienia. */
+        fun set(next: Look, icon: View) {
             if (next == look) return
+            if (look != null) Ui.pop(icon)
             val target = next.background
             if (look == null) {
                 shape.setColor(target)
@@ -67,7 +69,7 @@ object Tiles {
         val skin = Skin(context, image, 27)
         return Tile(item.key, view) { entity, online ->
             val look = Look.of(entity)
-            skin.set(look)
+            skin.set(look, image)
             image.setImageResource(Look.icon(item.key, entity))
             image.imageTintList = ColorStateList.valueOf(look.text)
             label.text = title(item, entity)
@@ -120,7 +122,7 @@ object Tiles {
         return Tile(item.key, frame) { entity, online ->
             val look = Look.of(entity)
             val text = state(entity, online)
-            skin.set(look)
+            skin.set(look, image)
             image.setImageResource(Look.icon(item.key, entity))
             image.imageTintList = ColorStateList.valueOf(look.text)
             if (image.tag != look) {

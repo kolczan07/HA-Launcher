@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -34,6 +35,29 @@ class Workspace(context: Context) : ViewGroup(context) {
     private var horizontal = false
     private var vertical = false
 
+    /** Położenie między stronami, np. 1.5 w połowie drogi z drugiej na trzecią. */
+    var onScroll: (Float) -> Unit = {}
+
+    /** Odsuwana strona cofa się i blednie. */
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        depth()
+    }
+
+    private fun depth() {
+        if (width == 0) return
+        val position = scrollX.toFloat() / width
+        for (i in 0 until childCount) {
+            val far = abs(position - i).coerceAtMost(1f)
+            getChildAt(i).apply {
+                scaleX = 1 - 0.14f * far
+                scaleY = 1 - 0.14f * far
+                alpha = 1 - 0.7f * far
+            }
+        }
+        onScroll(position)
+    }
+
     fun cells(index: Int): CellLayout? = getChildAt(index) as? CellLayout
 
     fun show(target: Int, animate: Boolean = true) {
@@ -42,7 +66,8 @@ class Workspace(context: Context) : ViewGroup(context) {
         val end = page * width
         if (animate && width > 0) {
             slide = ValueAnimator.ofInt(scrollX, end).apply {
-                duration = 220
+                duration = 340
+                interpolator = DecelerateInterpolator(1.8f)
                 addUpdateListener { scrollTo(it.animatedValue as Int, 0) }
                 start()
             }
@@ -68,6 +93,7 @@ class Workspace(context: Context) : ViewGroup(context) {
         val width = r - l
         for (i in 0 until childCount) getChildAt(i).layout(i * width, 0, (i + 1) * width, b - t)
         if (slide?.isRunning != true && !horizontal) scrollTo(page * width, 0)
+        depth()
     }
 
     private fun begin(event: MotionEvent) {

@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -21,6 +22,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.concurrent.thread
 
 /** Panel wysuwany od dołu. Zamyka go dotknięcie obok, Wstecz albo pociągnięcie nagłówka w dół. */
 class Sheet(
@@ -29,7 +31,15 @@ class Sheet(
     private val content: View,
     private val footer: View? = null,
 ) : Dialog(context, android.R.style.Theme_Translucent_NoTitleBar) {
-    class Action(val icon: Int, val label: String, val run: () -> Unit)
+    /** [picture] to kolorowa ikona zamiast [icon]; [large]: podgląd widżetu, doczytywany w tle przez [load]. */
+    class Action(
+        val icon: Int,
+        val label: String,
+        val picture: Drawable? = null,
+        val note: String = "",
+        val load: (() -> Drawable?)? = null,
+        val run: () -> Unit,
+    )
 
     private val screen = FrameLayout(context)
     private val shade = View(context)
@@ -99,7 +109,18 @@ class Sheet(
         shade.alpha = 0f
         shade.animate().alpha(1f).setDuration(200).start()
         panel.translationY = Ui.dp(context, 320).toFloat()
-        panel.animate().translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        panel.animate().translationY(0f).setDuration(380).setInterpolator(DecelerateInterpolator(2.2f)).start()
+        // Wiersze wjeżdżają jeden po drugim; dalsze i tak są poza ekranem
+        (content as? LinearLayout)?.let { list ->
+            for (index in 0 until minOf(list.childCount, 12)) {
+                list.getChildAt(index).apply {
+                    alpha = 0f
+                    translationY = Ui.dp(context, 26).toFloat()
+                    animate().alpha(1f).translationY(0f).setStartDelay(60L + index * 28L).setDuration(300)
+                        .setInterpolator(DecelerateInterpolator(1.8f)).start()
+                }
+            }
+        }
     }
 
     private fun pad(top: Int, bottom: Int) {
@@ -147,7 +168,7 @@ class Sheet(
             return
         }
         shade.animate().alpha(0f).setDuration(160).start()
-        panel.animate().translationY(panel.height.toFloat()).setDuration(180).withEndAction { closeNow() }.start()
+        panel.animate().translationY(panel.height.toFloat()).setDuration(240).withEndAction { closeNow() }.start()
     }
 
     /** Bez animacji, gdy ekran właśnie znika. */
@@ -158,7 +179,9 @@ class Sheet(
     }
 
     companion object {
-        private fun line(context: Context, label: String, icon: Int?, click: (View) -> Unit): LinearLayout =
+        private fun line(
+            context: Context, label: String, icon: Int?, picture: Drawable? = null, click: (View) -> Unit,
+        ): LinearLayout =
             Ui.row(context).apply {
                 minimumHeight = Ui.dp(context, 56)
                 background = Ui.pressable(context, 0, 16)
@@ -167,12 +190,20 @@ class Sheet(
                     icon?.let(::setImageResource)
                     imageTintList = ColorStateList.valueOf(Ui.ACCENT)
                 }
+                if (picture != null) {
+                    val side = Ui.dp(context, 38)
+                    addView(ImageView(context).apply { setImageDrawable(picture) }, LinearLayout.LayoutParams(side, side).apply {
+                        marginEnd = Ui.dp(context, 14)
+                    })
+                    addView(Ui.text(context, label, 16f), Ui.stretch())
+                }
                 val size = Ui.dp(context, 24)
+                // Przy kolorowej ikonie znak zaznaczenia przechodzi na koniec wiersza
                 addView(image, LinearLayout.LayoutParams(size, size).apply {
                     marginStart = Ui.dp(context, 4)
                     marginEnd = Ui.dp(context, 18)
                 })
-                addView(Ui.text(context, label, 16f), Ui.stretch())
+                if (picture == null) addView(Ui.text(context, label, 16f), Ui.stretch())
                 setOnClickListener(click)
             }
 
@@ -180,21 +211,54 @@ class Sheet(
             val column = Ui.column(context)
             val sheet = Sheet(context, title, column)
             actions.forEach { action ->
-                column.addView(line(context, action.label, action.icon) {
+                val row = line(context, action.label, action.icon.takeIf { action.picture == null }, action.picture) {
                     sheet.dismiss()
                     action.run()
-                }, Ui.wide(context))
+                }
+                if (action.load != null) column.addView(preview(context, action, row, sheet), Ui.wide(context, 10))
+                else column.addView(row, Ui.wide(context))
             }
             sheet.show()
             return sheet
         }
 
-        fun choice(context: Context, title: String, names: List<String>, current: Int, done: (Int) -> Unit) {
+        /** Karta z podglądem, który wczytuje się w tle. */
+        private fun preview(context: Context, action: Action, row: View, sheet: Sheet): View = Ui.column(context).apply {
+            background = Ui.pressable(context, Ui.FIELD, 22)
+            val side = Ui.dp(context, 14)
+            setPadding(side, side, side, side)
+            val image = ImageView(context).apply {
+                adjustViewBounds = true
+                maxHeight = Ui.dp(context, 150)
+                visibility = View.GONE
+            }
+            addView(image, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            addView(Ui.text(context, action.label, 16f), Ui.wide(context, 8))
+            if (action.note.isNotEmpty()) addView(Ui.text(context, action.note, 13f, Ui.MUTED))
+            setOnClickListener { row.performClick() }
+            thread(name = "preview") {
+                val drawable = runCatching { action.load?.invoke() }.getOrNull() ?: return@thread
+                post {
+                    if (!sheet.isShowing) return@post
+                    image.setImageDrawable(drawable)
+                    image.visibility = View.VISIBLE
+                    image.alpha = 0f
+                    image.animate().alpha(1f).setDuration(220).start()
+                }
+            }
+        }
+
+        fun choice(
+            context: Context, title: String, names: List<String>, current: Int,
+            pictures: List<Drawable> = emptyList(), done: (Int) -> Unit,
+        ) {
             val column = Ui.column(context)
             val sheet = Sheet(context, title, column)
             names.forEachIndexed { index, name ->
                 val icon = if (index == current) R.drawable.ic_check else null
-                column.addView(line(context, name, icon) {
+                column.addView(line(context, name, icon, pictures.getOrNull(index)) {
                     sheet.dismiss()
                     done(index)
                 }.apply { isSelected = index == current }, Ui.wide(context))
@@ -203,7 +267,10 @@ class Sheet(
         }
 
         /** Zaznaczenia trafiają wprost do [on]; [done] tylko po „Zapisz”. */
-        fun multi(context: Context, title: String, names: List<String>, on: BooleanArray, done: () -> Unit) {
+        fun multi(
+            context: Context, title: String, names: List<String>, on: BooleanArray,
+            pictures: List<Drawable> = emptyList(), done: () -> Unit,
+        ) {
             val column = Ui.column(context)
             lateinit var sheet: Sheet
             val save = Ui.button(context, "Zapisz", accent = true) {
@@ -212,7 +279,7 @@ class Sheet(
             }
             sheet = Sheet(context, title, column, save)
             names.forEachIndexed { index, name ->
-                column.addView(line(context, name, null) { view ->
+                column.addView(line(context, name, null, pictures.getOrNull(index)) { view ->
                     on[index] = !on[index]
                     mark(view, on[index])
                 }.also { mark(it, on[index]) }, Ui.wide(context))

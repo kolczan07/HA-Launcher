@@ -3,6 +3,7 @@ package pl.mdinstal.launcher
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.StateListAnimator
+import android.animation.TimeInterpolator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +12,8 @@ import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -74,15 +77,23 @@ object Ui {
             setOnClickListener { onClick() }
         }
 
+    /** Pojawienie się z lekkim odbiciem. */
+    fun pop(view: View, from: Float = 0.7f) {
+        view.scaleX = from
+        view.scaleY = from
+        view.animate().scaleX(1f).scaleY(1f).setDuration(360).setInterpolator(OvershootInterpolator(2.2f)).start()
+    }
+
     /** Lekkie wciśnięcie pod palcem. */
     fun press(view: View) {
-        fun scale(to: Float) = AnimatorSet().apply {
+        fun scale(to: Float, time: Long, curve: TimeInterpolator) = AnimatorSet().apply {
             playTogether(ObjectAnimator.ofFloat(view, View.SCALE_X, to), ObjectAnimator.ofFloat(view, View.SCALE_Y, to))
-            duration = 110
+            duration = time
+            interpolator = curve
         }
         view.stateListAnimator = StateListAnimator().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), scale(0.94f))
-            addState(intArrayOf(), scale(1f))
+            addState(intArrayOf(android.R.attr.state_pressed), scale(0.92f, 110, DecelerateInterpolator()))
+            addState(intArrayOf(), scale(1f, 320, OvershootInterpolator(3.5f)))
         }
     }
 

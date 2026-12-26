@@ -84,16 +84,16 @@ class Widgets(private val activity: Activity, private val place: (Item) -> Boole
 
     private fun finish(id: Int) {
         val info = manager.getAppWidgetInfo(id)
+        val size = info?.let(::span)
+        val placed = size != null && place(Item(0, Type.WIDGET, key = "$id", w = size.first, h = size.second))
+        if (placed) pending = 0 else discard(id)
+    }
+
+    /** Rozmiar widżetu w polach siatki. */
+    fun span(info: AppWidgetProviderInfo): Pair<Int, Int> {
         fun cells(size: Int, one: Int, max: Int) =
             if (one <= 0) 2 else ceil(size / one.toDouble()).toInt().coerceIn(1, max)
-        val placed = info != null && place(
-            Item(
-                0, Type.WIDGET, key = "$id",
-                w = cells(info.minWidth, cell.first, Board.COLS),
-                h = cells(info.minHeight, cell.second, Board.ROWS),
-            )
-        )
-        if (placed) pending = 0 else discard(id)
+        return cells(info.minWidth, cell.first, Board.COLS) to cells(info.minHeight, cell.second, Board.ROWS)
     }
 
     fun discard(id: Int) {

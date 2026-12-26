@@ -25,8 +25,10 @@ object ClockCard {
 
     fun create(context: Context, item: Item, weather: Weather, openWeather: () -> Unit): Tile {
         val card = item.h > 1
-        val ink = if (card) Ui.TEXT else Color.WHITE
-        val soft = if (card) Ui.MUTED else Color.WHITE
+        // Pod kartą jest zawsze ciemne niebo, niezależnie od motywu
+        val ink = Color.WHITE
+        val soft = if (card) 0xD9FFFFFF.toInt() else Color.WHITE
+        val scene = if (card) WeatherScene(context).apply { set("") } else null
         fun shadow(view: TextView) = view.apply {
             includeFontPadding = false
             maxLines = 1
@@ -68,7 +70,6 @@ object ClockCard {
             gravity = Gravity.CENTER_VERTICAL
             val side = Ui.dp(context, if (card) 16 else 8)
             setPadding(side, side / 2, side, side / 2)
-            if (card) background = Ui.round(context, Ui.CARD, 24)
             addView(Ui.row(context).apply {
                 addView(time, Ui.stretch())
                 if (item.w > 2) addView(now)
@@ -79,7 +80,7 @@ object ClockCard {
         val frame = FrameLayout(context).apply {
             val gap = Ui.dp(context, 5)
             setPadding(gap, gap, gap, gap)
-            addView(content)
+            addView(if (scene == null) content else framed(context, scene, content))
         }
         var shown: List<Day>? = null
         return Tile(item.key, frame) { entity, _ ->
@@ -87,6 +88,7 @@ object ClockCard {
             now.visibility = if (ready) View.VISIBLE else View.GONE
             days.visibility = now.visibility
             if (entity != null && ready) {
+                scene?.set(entity.state)
                 icon.setImageResource(Weather.icon(entity.state))
                 degrees.text = Weather.degrees(entity.number("temperature"))
                 condition.text = Weather.title(entity.state)
@@ -100,6 +102,16 @@ object ClockCard {
                 }
             }
         }
+    }
+
+    /** Scena i treść przycięte do zaokrąglonej karty. */
+    private fun framed(context: Context, scene: View, content: View) = FrameLayout(context).apply {
+        background = Ui.round(context, 0xFF24345E.toInt(), 24)
+        clipToOutline = true
+        addView(scene, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        addView(content)
     }
 
     private fun upcoming(days: List<Day>): List<Day> {
@@ -116,20 +128,20 @@ object ClockCard {
         }.replaceFirstChar { it.uppercase() }
     }
 
-    private fun picture(context: Context, condition: String) = ImageView(context).apply {
+    private fun picture(context: Context, condition: String, color: Int) = ImageView(context).apply {
         setImageResource(Weather.icon(condition))
-        imageTintList = ColorStateList.valueOf(Ui.ACCENT)
+        imageTintList = ColorStateList.valueOf(color)
     }
 
     private fun day(context: Context, day: Day): View = Ui.column(context).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         val size = Ui.dp(context, 24)
-        addView(Ui.text(context, name(day, full = false), 12f, Ui.MUTED))
-        addView(picture(context, day.condition), LinearLayout.LayoutParams(size, size).apply {
+        addView(Ui.text(context, name(day, full = false), 12f, 0xD9FFFFFF.toInt()))
+        addView(picture(context, day.condition, Color.WHITE), LinearLayout.LayoutParams(size, size).apply {
             topMargin = Ui.dp(context, 3)
             bottomMargin = Ui.dp(context, 3)
         })
-        addView(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 12f))
+        addView(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 12f, Color.WHITE))
         contentDescription = "${name(day, full = true)}: ${Weather.title(day.condition)}, " +
             "od ${Weather.degrees(day.low)} do ${Weather.degrees(day.high)}"
     }
@@ -142,10 +154,18 @@ object ClockCard {
             entity.number("wind_speed")?.let { "wiatr ${Format.value(it, entity.text("wind_speed_unit") ?: "km/h")}" },
             entity.number("pressure")?.let { "ciśnienie ${Math.round(it)} ${entity.text("pressure_unit") ?: "hPa"}" },
         ).joinToString(", ").replaceFirstChar { it.uppercase() }
-        column.addView(Ui.text(
-            context, "${Weather.title(entity.state)}, ${Weather.degrees(entity.number("temperature"))}", 22f
-        ))
-        if (details.isNotEmpty()) column.addView(Ui.text(context, details, 14f, Ui.MUTED), Ui.wide(context, 4))
+        val now = Ui.column(context).apply {
+            gravity = Gravity.BOTTOM
+            val side = Ui.dp(context, 18)
+            setPadding(side, side, side, side)
+            addView(Ui.text(context, Weather.degrees(entity.number("temperature")), 46f, Color.WHITE).apply {
+                includeFontPadding = false
+            })
+            addView(Ui.text(context, Weather.title(entity.state), 18f, Color.WHITE))
+            if (details.isNotEmpty()) addView(Ui.text(context, details, 13f, 0xD9FFFFFF.toInt()), Ui.wide(context, 2))
+        }
+        val scene = WeatherScene(context).apply { set(entity.state) }
+        column.addView(framed(context, scene, now), Ui.wide(context, 0, Ui.dp(context, 170)))
         val list = Ui.column(context)
         list.addView(Ui.text(context, "Brak prognozy dziennej dla tej encji.", 14f, Ui.MUTED))
         column.addView(list, Ui.wide(context, 14))
@@ -158,7 +178,7 @@ object ClockCard {
                     minimumHeight = Ui.dp(context, 48)
                     val size = Ui.dp(context, 26)
                     addView(Ui.text(context, name(day, full = true), 16f), Ui.stretch())
-                    addView(picture(context, day.condition), LinearLayout.LayoutParams(size, size))
+                    addView(picture(context, day.condition, Ui.ACCENT), LinearLayout.LayoutParams(size, size))
                     addView(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 16f).apply {
                         gravity = Gravity.END
                         minWidth = Ui.dp(context, 96)
