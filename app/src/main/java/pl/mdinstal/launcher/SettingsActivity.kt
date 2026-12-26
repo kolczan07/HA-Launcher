@@ -40,6 +40,9 @@ class SettingsActivity : Activity() {
         section(column, "Wygląd").apply {
             addView(themes(), Ui.wide(context, 4))
             if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) addView(accents(), Ui.wide(context, 14))
+            choice(this, "Tapety", { "" }) {
+                startActivity(Intent(this@SettingsActivity, WallpaperActivity::class.java))
+            }
             choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
                 val shapes = IconShape.entries
                 pick("Kształt ikon", shapes.map { it.title }, shapes.indexOf(IconShape.of(app.prefs))) {

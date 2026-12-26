@@ -890,8 +890,8 @@ class MainActivity : Activity() {
                         toast("Brak miejsca na pulpicie")
                     }
                 },
-                action(R.drawable.ic_image, "Zmień tapetę") {
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Zmień tapetę"))
+                action(R.drawable.ic_image, "Tapety") {
+                    startActivity(Intent(this, WallpaperActivity::class.java))
                 },
                 action(R.drawable.ic_cog, "Ustawienia launchera", ::openSettings),
                 action(R.drawable.ic_tune, "Ustawienia telefonu") { startActivity(Intent(Settings.ACTION_SETTINGS)) },
