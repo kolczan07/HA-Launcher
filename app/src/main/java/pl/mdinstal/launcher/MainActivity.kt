@@ -6,12 +6,12 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
-import android.provider.Settings
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
@@ -21,6 +21,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
@@ -37,8 +38,9 @@ class MainActivity : Activity() {
     private lateinit var dots: PageDots
     private lateinit var dock: CellLayout
     private lateinit var dropBar: LinearLayout
-    private lateinit var dropRemove: TextView
-    private lateinit var dropUninstall: TextView
+    private lateinit var dropRemove: DropIcon
+    private lateinit var dropUninstall: DropIcon
+    private var bubble: PopupWindow? = null
     private lateinit var folder: FolderView
     private lateinit var drawer: Drawer
     private lateinit var rows: EntityRows
@@ -206,12 +208,12 @@ class MainActivity : Activity() {
     }
 
     private fun buildDropBar() {
-        dropRemove = Ui.text(this, "Usuń", 16f).apply { gravity = Gravity.CENTER }
-        dropUninstall = Ui.text(this, "Odinstaluj", 16f).apply { gravity = Gravity.CENTER }
+        dropRemove = DropIcon(this, R.drawable.ic_minus, "Usuń", 0xFF202124.toInt())
+        dropUninstall = DropIcon(this, R.drawable.ic_delete, "Odinstaluj", 0xFFD93025.toInt())
         dropBar = Ui.row(this).apply {
-            setBackgroundColor(Ui.SHEET)
-            addView(dropRemove, LinearLayout.LayoutParams(0, Ui.dp(context, 64), 1f))
-            addView(dropUninstall, LinearLayout.LayoutParams(0, Ui.dp(context, 64), 1f))
+            gravity = Gravity.CENTER
+            addView(dropRemove)
+            addView(dropUninstall)
             // INVISIBLE, żeby pasek miał już rozmiar w chwili rozpoczęcia przeciągania
             visibility = View.INVISIBLE
         }
@@ -295,6 +297,8 @@ class MainActivity : Activity() {
         app.assistant.onChange = {}
         dialog?.closeNow()
         dialog = null
+        bubble?.dismiss()
+        bubble = null
         app.release()
         super.onStop()
     }
@@ -379,7 +383,7 @@ class MainActivity : Activity() {
 
     private fun page(index: Int) = CellLayout(this, index).apply {
         setOnLongClickListener {
-            desktopMenu()
+            desktopMenu(it as CellLayout)
             true
         }
         onDoubleTap = { perform(Gesture.DOUBLE) }
@@ -513,7 +517,7 @@ class MainActivity : Activity() {
         val entity = app.entities[id]
         if (app.ha.status != HaClient.Status.ONLINE || entity == null) {
             when {
-                !app.prefs.configured -> openSettings()
+                !app.prefs.configured -> openSettings(SettingsActivity.Part.HOME)
                 app.ha.status == HaClient.Status.ONLINE -> toast(EntityRows.NONE)
                 else -> toast("Brak połączenia z Home Assistant")
             }
@@ -652,7 +656,7 @@ class MainActivity : Activity() {
 
     private fun showChat(id: Int) {
         if (!app.prefs.configured) {
-            openSettings()
+            openSettings(SettingsActivity.Part.HOME)
             return
         }
         dialog?.dismiss()
@@ -746,7 +750,7 @@ class MainActivity : Activity() {
                 clearMarks()
                 drag = null
                 current.view.alpha = 1f
-                dropBar.visibility = View.INVISIBLE
+                dropBar.animate().alpha(0f).setDuration(140).withEndAction { dropBar.visibility = View.INVISIBLE }.start()
                 // Przytrzymanie bez ruchu otwiera menu elementu
                 if (current.moved) root.post { changed() } else menu(current)
             }
@@ -760,8 +764,11 @@ class MainActivity : Activity() {
         folder.hide()
         current.view.alpha = 0.3f
         dropUninstall.visibility = if (current.item.type == Type.APP) View.VISIBLE else View.GONE
-        dropRemove.text = if (current.fromDrawer) "Anuluj" else "Usuń"
+        if (current.fromDrawer) dropRemove.set(R.drawable.ic_close, "Anuluj") else dropRemove.set(R.drawable.ic_minus, "Usuń")
+        dropBar.animate().cancel()
         dropBar.visibility = View.VISIBLE
+        dropBar.alpha = 0f
+        dropBar.animate().alpha(1f).setDuration(200).start()
         // Puste strony po obu stronach; pustą usuwa najbliższe odświeżenie
         insertLeft()
         // Dodatkowa pusta strona na końcu; znika przy najbliższym odświeżeniu, jeśli nic na nią nie trafi
@@ -799,8 +806,8 @@ class MainActivity : Activity() {
     private fun hover(current: Drag, event: DragEvent) {
         val remove = over(dropRemove, event)
         val uninstall = over(dropUninstall, event)
-        dropRemove.setBackgroundColor(if (remove) Ui.ACCENT else 0)
-        dropUninstall.setBackgroundColor(if (uninstall) Ui.ACCENT else 0)
+        dropRemove.light(remove)
+        dropUninstall.light(uninstall)
         val spot = if (remove || uninstall) null else target(current.item, event)
         val w = if (spot?.first === dock) 1 else current.item.w
         val h = if (spot?.first === dock) 1 else current.item.h
@@ -825,8 +832,8 @@ class MainActivity : Activity() {
         edge = 0
         root.removeCallbacks(turnPage)
         layouts().forEach { it.highlight(null) }
-        dropRemove.setBackgroundColor(0)
-        dropUninstall.setBackgroundColor(0)
+        dropRemove.light(false)
+        dropUninstall.light(false)
     }
 
     /** Zmienia układ; zapis i odświeżenie następują po zakończeniu przeciągania. */
@@ -892,7 +899,7 @@ class MainActivity : Activity() {
                 }
             }
         } else {
-            actions += Sheet.Action(R.drawable.ic_minus, if (current.folder != 0) "Usuń z folderu" else "Usuń z pulpitu") {
+            actions += Sheet.Action(R.drawable.ic_minus, if (current.folder != 0) "Wyjmij z folderu" else "Usuń z pulpitu") {
                 remove(current)
                 folder.hide()
                 changed()
@@ -905,63 +912,88 @@ class MainActivity : Activity() {
                 drawer.refresh()
                 toast("Ukryto. Przywrócisz w Ustawieniach launchera")
             }
-            actions += Sheet.Action(R.drawable.ic_info, "Informacje o aplikacji") { app.apps.info(found) }
+            actions += Sheet.Action(R.drawable.ic_info, "Informacje") { app.apps.info(found) }
             actions += Sheet.Action(R.drawable.ic_delete, "Odinstaluj") { uninstall(found) }
         }
-        val title = when (item.type) {
-            Type.APP -> app.apps[item.key]?.label
-            Type.TILE -> item.name.ifEmpty { app.entities[item.key]?.name ?: item.key }
-            Type.WIDGET -> "Widżet"
-            Type.CLOCK -> "Zegar"
-            Type.CHAT -> "Asystent"
-            Type.MUSIC -> "Muzyka"
-            else -> item.name
-        }
-        Sheet.menu(this, title, actions.map { Sheet.Action(it.icon, it.label) { attempt("Menu", it.run) } })
+        val at = position(current.view)
+        popup(Rect(at[0], at[1], at[0] + current.view.width, at[1] + current.view.height), actions)
+    }
+
+    private fun popup(near: Rect, actions: List<Sheet.Action>) {
+        bubble?.dismiss()
+        bubble = Bubble.show(root, near, actions.map { Sheet.Action(it.icon, it.label) { attempt(it.label, it.run) } })
     }
 
     private fun uninstall(item: AppItem) = attempt("Odinstalowanie") { app.apps.uninstall(this, item) }
 
-    private fun desktopMenu() {
-        fun action(icon: Int, label: String, run: () -> Unit) = Sheet.Action(icon, label) { attempt(label, run) }
+    private fun desktopMenu(cells: CellLayout) {
         val here = workspace.page
-        Sheet.menu(
-            this, "Pulpit",
-            listOfNotNull(
-                action(R.drawable.ic_bulb, "Dodaj kafelek z domu", ::pickTiles),
-                action(R.drawable.ic_room, "Dodaj pokój", ::pickRoom),
-                action(R.drawable.ic_widgets, "Dodaj widżet", ::pickWidget),
-                action(R.drawable.ic_clock, "Dodaj zegar z pogodą") {
-                    if (board.add(Item(0, Type.CLOCK, w = Board.COLS, h = 2), workspace.page) != null) {
-                        changed()
-                        findWeather()
-                    }
-                },
-                action(R.drawable.ic_chat, "Dodaj czat asystenta") {
-                    if (board.add(Item(0, Type.CHAT, w = Board.COLS, h = 2), workspace.page) != null) changed()
-                    else toast("Brak miejsca na pulpicie")
-                },
-                action(R.drawable.ic_playlist, "Dodaj odtwarzacz Music Assistant") {
-                    if (board.add(Item(0, Type.MUSIC, w = Board.COLS, h = 2), workspace.page) != null) {
-                        changed()
-                        loadMusic()
-                    } else {
-                        toast("Brak miejsca na pulpicie")
-                    }
-                },
-                action(R.drawable.ic_page_left, "Dodaj ekran po lewej", ::addLeft),
-                if (here == board.main) null else action(R.drawable.ic_home, "Ustaw ten ekran jako główny") {
-                    board.makeMain(here)
-                    app.saveBoard()
-                    toast("Tu wróci przycisk ekranu głównego")
-                },
-                action(R.drawable.ic_image, "Tapety") {
-                    startActivity(Intent(this, WallpaperActivity::class.java))
-                },
-                action(R.drawable.ic_cog, "Ustawienia launchera", ::openSettings),
-                action(R.drawable.ic_tune, "Ustawienia telefonu") { startActivity(Intent(Settings.ACTION_SETTINGS)) },
-            ),
+        val at = position(cells)
+        val x = at[0] + cells.touchX.toInt()
+        val y = at[1] + cells.touchY.toInt()
+        popup(Rect(x, y, x, y), listOfNotNull(
+            Sheet.Action(R.drawable.ic_plus, "Dodaj…", run = ::addMenu),
+            Sheet.Action(R.drawable.ic_image, "Tapety") { startActivity(Intent(this, WallpaperActivity::class.java)) },
+            Sheet.Action(R.drawable.ic_page_left, "Nowy ekran po lewej", run = ::addLeft),
+            if (here == board.main) null else Sheet.Action(R.drawable.ic_home, "Ustaw jako główny") {
+                board.makeMain(here)
+                app.saveBoard()
+                toast("Tu wróci przycisk ekranu głównego")
+            },
+            Sheet.Action(R.drawable.ic_cog, "Ustawienia") { openSettings() },
+        ))
+    }
+
+    /** Wszystko, co można położyć na pulpicie, w jednym miejscu. */
+    private fun addMenu() {
+        val content = Ui.column(this)
+        val sheet = Sheet(this, "Dodaj na pulpit", content)
+        fun group(title: String, vararg items: Triple<Int, String, () -> Unit>) {
+            content.addView(Ui.text(this, title, 13f, Ui.MUTED), Ui.wide(this, 8))
+            content.addView(Ui.row(this).apply {
+                items.forEachIndexed { index, (icon, label, run) ->
+                    addView(Ui.column(context).apply {
+                        gravity = Gravity.CENTER
+                        background = Ui.pressable(context, Ui.FIELD, 22)
+                        minimumHeight = Ui.dp(context, 88)
+                        val size = Ui.dp(context, 26)
+                        addView(ImageView(context).apply {
+                            setImageResource(icon)
+                            imageTintList = ColorStateList.valueOf(Ui.ACCENT)
+                        }, LinearLayout.LayoutParams(size, size))
+                        addView(Ui.text(context, label, 14f).apply { gravity = Gravity.CENTER }, Ui.wide(context, 8))
+                        Ui.press(this)
+                        setOnClickListener {
+                            sheet.dismiss()
+                            attempt(label, run)
+                        }
+                    }, Ui.stretch().apply { if (index > 0) marginStart = Ui.dp(context, 10) })
+                }
+            }, Ui.wide(this, 8))
+        }
+        group(
+            "Dom",
+            Triple(R.drawable.ic_bulb, "Kafelek", ::pickTiles),
+            Triple(R.drawable.ic_room, "Pokój") { pickRoom() },
+            Triple(R.drawable.ic_chat, "Asystent") { put(Type.CHAT) },
         )
+        group(
+            "Telefon",
+            Triple(R.drawable.ic_clock, "Zegar") { put(Type.CLOCK) },
+            Triple(R.drawable.ic_playlist, "Muzyka") { put(Type.MUSIC) },
+            Triple(R.drawable.ic_widgets, "Widżet", ::pickWidget),
+        )
+        sheet.show()
+    }
+
+    private fun put(type: Type) {
+        if (board.add(Item(0, type, w = Board.COLS, h = 2), workspace.page) == null) {
+            toast("Brak miejsca na pulpicie")
+            return
+        }
+        changed()
+        if (type == Type.CLOCK) findWeather()
+        if (type == Type.MUSIC) loadMusic()
     }
 
     @Suppress("DEPRECATION")
@@ -1089,7 +1121,8 @@ class MainActivity : Activity() {
         }, 350)
     }
 
-    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+    /** Bez adresu domu prowadzi od razu tam, gdzie się go wpisuje. */
+    private fun openSettings(part: SettingsActivity.Part? = null) = startActivity(SettingsActivity.intent(this, part))
 
     /** Android nie ma na to oficjalnej funkcji; gdy telefon odmówi, zostaje wpis w dzienniku. */
     @SuppressLint("WrongConstant", "PrivateApi")

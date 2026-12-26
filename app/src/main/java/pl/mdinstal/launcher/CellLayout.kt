@@ -27,6 +27,12 @@ class CellLayout(context: Context, page: Int) : ViewGroup(context) {
 
     private class Params(val item: Item) : LayoutParams(0, 0)
 
+    /** Ostatnie dotknięcie; przy nim otwiera się menu pulpitu. */
+    var touchX = 0f
+        private set
+    var touchY = 0f
+        private set
+
     var onDoubleTap: () -> Unit = {}
     private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(event: MotionEvent): Boolean {
@@ -37,6 +43,10 @@ class CellLayout(context: Context, page: Int) : ViewGroup(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchX = event.x
+            touchY = event.y
+        }
         taps.onTouchEvent(event)
         return super.onTouchEvent(event)
     }

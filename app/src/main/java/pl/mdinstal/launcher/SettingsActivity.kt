@@ -3,6 +3,7 @@ package pl.mdinstal.launcher
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
@@ -29,16 +30,99 @@ class SettingsActivity : Activity() {
     private lateinit var status: TextView
     private val labels = ArrayList<() -> Unit>()
     private var picking: Gesture? = null
+    private var look = 0
     private val onStatus = HaClient.Listener { showStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         app.refreshColors()
         Themes.style(this, home = false)
         super.onCreate(savedInstanceState)
+        look = Themes.version
+        val part = Part.entries.firstOrNull { it.name == intent.getStringExtra(PART) }
         val column = Ui.column(this)
-        column.addView(Ui.text(this, "Ustawienia", 30f), Ui.wide(this, 20))
+        column.addView(Ui.text(this, part?.title ?: "Ustawienia", 30f), Ui.wide(this, 20))
+        when (part) {
+            null -> parts(column)
+            Part.LOOK -> look(column)
+            Part.DRAWER -> drawer(column)
+            Part.HOME -> home(column)
+            Part.MUSIC -> music(column)
+            Part.GESTURES -> gestures(column)
+            Part.SYSTEM -> system(column)
+            Part.ABOUT -> about(column)
+        }
+        column.addView(View(this), Ui.wide(this, 24))
+        setContentView(scroll(this, column))
+    }
 
-        section(column, "Wygląd").apply {
+    /** Działy ustawień; każdy otwiera się na osobnym ekranie. */
+    enum class Part(val title: String, val icon: Int) {
+        LOOK("Wygląd", R.drawable.ic_image),
+        DRAWER("Ikony i szuflada", R.drawable.ic_apps),
+        HOME("Home Assistant", R.drawable.ic_home),
+        MUSIC("Muzyka", R.drawable.ic_playlist),
+        GESTURES("Gesty na pulpicie", R.drawable.ic_tap),
+        SYSTEM("Ekran główny i nawigacja", R.drawable.ic_tune),
+        ABOUT("Aktualizacje i dziennik", R.drawable.ic_info),
+    }
+
+    private val version: String get() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+
+    private fun hiddenCount() = app.prefs.hidden.count { app.apps[it] != null }
+
+    private fun summary(part: Part): String = when (part) {
+        Part.LOOK -> if (app.prefs.pixel) "Styl Pixel, tapety" else "Motyw ${Themes.base(app.prefs).title}, kolor, tapety"
+        Part.DRAWER -> hiddenCount().let { if (it == 0) "Kształt, paczka ikon, ukrywanie" else "Ukryte aplikacje: $it" }
+        Part.HOME -> statusText()
+        Part.MUSIC -> if (app.prefs.phonePlayer) "Telefon jest głośnikiem" else "Telefon jako głośnik"
+        Part.GESTURES -> "W górę: ${GestureAction.title(app, app.prefs.gesture(Gesture.UP))}"
+        Part.SYSTEM -> if (HomeRole.isDefault(this)) "Launcher jest ekranem głównym" else "Launcher nie jest ekranem głównym"
+        Part.ABOUT -> "Wersja $version"
+    }
+
+    private fun parts(column: LinearLayout) {
+        listOf(
+            listOf(Part.LOOK, Part.DRAWER, Part.GESTURES), listOf(Part.HOME, Part.MUSIC), listOf(Part.SYSTEM, Part.ABOUT),
+        ).forEach { group ->
+            section(column, null).apply {
+                group.forEach { part -> entry(this, part.icon, part.title, { summary(part) }) { startActivity(intent(context, part)) } }
+                if (Part.ABOUT in group) entry(this, R.drawable.ic_cog, "Ustawienia telefonu", { "Wi-Fi, ekran, bateria i reszta" }) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }
+    }
+
+    /** Wiersz działu: ikona, nazwa i krótko to, co jest ustawione. */
+    private fun entry(card: LinearLayout, icon: Int, title: String, value: () -> String, click: () -> Unit) {
+        val note = Ui.text(this, "", 13f, Ui.MUTED).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val show = { note.text = value() }
+        labels += show
+        show()
+        card.addView(Ui.row(this).apply {
+            minimumHeight = Ui.dp(context, 68)
+            background = Ui.pressable(context, 0, 18)
+            val size = Ui.dp(context, 42)
+            val inner = Ui.dp(context, 10)
+            addView(ImageView(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(Ui.ACCENT)
+                setPadding(inner, inner, inner, inner)
+                background = Ui.round(context, Themes.alpha(Ui.ACCENT, 0x24), 21)
+            }, LinearLayout.LayoutParams(size, size).apply { marginEnd = Ui.dp(context, 14) })
+            addView(Ui.column(context).apply {
+                addView(Ui.text(context, title, 17f))
+                addView(note)
+            }, Ui.stretch())
+            setOnClickListener { click() }
+        }, Ui.wide(this))
+    }
+
+    private fun look(column: LinearLayout) {
+        section(column, null).apply {
             choice(this, "Styl", { if (app.prefs.pixel) "Pixel" else "Własny" }) {
                 pick("Styl", listOf("Własny", "Pixel: kolory z tapety"), if (app.prefs.pixel) 1 else 0) {
                     app.prefs.pixel = it == 1
@@ -46,21 +130,21 @@ class SettingsActivity : Activity() {
                     app.apps.reload()
                 }
             }
-            if (app.prefs.pixel) {
-                choice(this, "Ikony w kolorach tapety", { onOff(app.prefs.tonalIcons) }) {
-                    app.prefs.tonalIcons = !app.prefs.tonalIcons
-                    app.apps.reload()
-                }
-            } else {
-                addView(themes(), Ui.wide(context, 4))
-                if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) addView(accents(), Ui.wide(context, 14))
-            }
             choice(this, "Tapety", { "" }) {
                 startActivity(Intent(this@SettingsActivity, WallpaperActivity::class.java))
             }
-            choice(this, "Ukryte aplikacje", {
-                app.prefs.hidden.count { app.apps[it] != null }.let { if (it == 0) "Brak" else "$it" }
-            }) { pickHidden() }
+        }
+        if (app.prefs.pixel) return
+        section(column, "Motyw").addView(themes(), Ui.wide(this, 4))
+        if (Themes.base(app.prefs) != Themes.Base.WALLPAPER) section(column, "Kolor").addView(accents(), Ui.wide(this))
+    }
+
+    private fun drawer(column: LinearLayout) {
+        section(column, "Ikony").apply {
+            if (app.prefs.pixel) choice(this, "Ikony w kolorach tapety", { onOff(app.prefs.tonalIcons) }) {
+                app.prefs.tonalIcons = !app.prefs.tonalIcons
+                app.apps.reload()
+            }
             if (!app.prefs.pixel) choice(this, "Kształt ikon", { IconShape.of(app.prefs).title }) {
                 val shapes = IconShape.entries
                 pick("Kształt ikon", shapes.map { it.title }, shapes.indexOf(IconShape.of(app.prefs))) {
@@ -77,8 +161,15 @@ class SettingsActivity : Activity() {
                 }
             }
         }
+        section(column, "Szuflada").apply {
+            choice(this, "Ukryte aplikacje", {
+                hiddenCount().let { if (it == 0) "Brak" else "$it" }
+            }) { pickHidden() }
+        }
+    }
 
-        section(column, "Home Assistant").apply {
+    private fun home(column: LinearLayout) {
+        section(column, null).apply {
             url = field(this, "Adres, np. 192.168.1.10:8123", InputType.TYPE_TEXT_VARIATION_URI)
             token = field(this, "Token długoterminowy", InputType.TYPE_TEXT_VARIATION_PASSWORD)
             url.setText(app.prefs.haUrl)
@@ -87,18 +178,34 @@ class SettingsActivity : Activity() {
             addView(status, Ui.wide(context, 10))
             addView(Ui.button(context, "Zapisz i połącz", accent = true) { save() }, Ui.wide(context, 10))
         }
+    }
 
-        section(column, "Gesty na pulpicie").apply {
+    private fun music(column: LinearLayout) {
+        section(column, null).apply {
+            choice(this, "Ten telefon jako głośnik", { onOff(app.prefs.phonePlayer) }) {
+                app.prefs.phonePlayer = !app.prefs.phonePlayer
+                if (app.prefs.phonePlayer) PhoneSpeaker.start(context) else PhoneSpeaker.stop(context)
+            }
+            choice(this, "Otwórz Music Assistant", { "" }) { startActivity(Intent(context, MusicActivity::class.java)) }
+        }
+    }
+
+    private fun gestures(column: LinearLayout) {
+        section(column, null).apply {
             Gesture.entries.forEach { gesture ->
                 choice(this, gesture.title, { GestureAction.title(app, app.prefs.gesture(gesture)) }) { pickAction(gesture) }
             }
         }
+    }
 
-        section(column, "Ekran główny i nawigacja").apply {
+    private fun system(column: LinearLayout) {
+        section(column, "Ekran główny").apply {
             choice(this, "Ustaw jako ekran główny", { if (HomeRole.isDefault(context)) "Ustawiony" else "" }) {
                 HomeRole.ask(this@SettingsActivity)
             }
             choice(this, "Wróć do innego launchera", { "" }) { HomeRole.openSettings(this@SettingsActivity) }
+        }
+        section(column, "Nawigacja").apply {
             choice(this, "Własne gesty nawigacji", { onOff(app.prefs.ownGestures) }) {
                 app.prefs.ownGestures = !app.prefs.ownGestures
                 navigationChanged()
@@ -114,15 +221,14 @@ class SettingsActivity : Activity() {
                 }
             }
         }
+    }
 
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        section(column, "Aplikacja").apply {
+    private fun about(column: LinearLayout) {
+        section(column, null).apply {
             choice(this, "Sprawdź aktualizacje", { version }) { update(debug = false, version) }
             choice(this, "Pobierz wersję debug", { "" }) { update(debug = true, version) }
             choice(this, "Dziennik", { "" }) { log() }
         }
-        column.addView(View(this), Ui.wide(this, 24))
-        setContentView(scroll(this, column))
     }
 
     private fun onOff(on: Boolean) = if (on) "Włączone" else "Wyłączone"
@@ -192,6 +298,8 @@ class SettingsActivity : Activity() {
         app.hold()
         labels.forEach { it() }
         showStatus()
+        // Motyw zmieniony na otwartym nad tym ekranie dziale
+        if (look != Themes.version) window.decorView.post { recreate() }
     }
 
     override fun onStop() {
@@ -319,8 +427,8 @@ class SettingsActivity : Activity() {
     }
 
     /** Nagłówek i karta, do której trafiają ustawienia. */
-    private fun section(column: LinearLayout, title: String): LinearLayout {
-        column.addView(Ui.text(this, title, 14f, Ui.MUTED).apply {
+    private fun section(column: LinearLayout, title: String?): LinearLayout {
+        if (title != null) column.addView(Ui.text(this, title, 14f, Ui.MUTED).apply {
             setPadding(Ui.dp(context, 6), 0, 0, 0)
         }, Ui.wide(this, 24))
         return Ui.column(this).apply {
@@ -328,7 +436,7 @@ class SettingsActivity : Activity() {
             val side = Ui.dp(context, 16)
             val edge = Ui.dp(context, 10)
             setPadding(side, edge, side, edge)
-            column.addView(this, Ui.wide(context, 8))
+            column.addView(this, Ui.wide(context, if (title == null) 14 else 8))
         }
     }
 
@@ -358,14 +466,17 @@ class SettingsActivity : Activity() {
     }
 
     private fun showStatus() {
-        status.text = when (app.ha.status) {
+        if (::status.isInitialized) status.text = statusText() else labels.forEach { it() }
+    }
+
+    private fun statusText(): String =
+        when (app.ha.status) {
             HaClient.Status.ONLINE -> "Połączono"
             HaClient.Status.CONNECTING -> "Łączenie…"
             HaClient.Status.AUTH_FAILED -> "Token odrzucony"
             HaClient.Status.OFFLINE -> "Brak połączenia"
             HaClient.Status.OFF -> if (app.prefs.configured) "Rozłączono" else "Podaj adres i token"
         }
-    }
 
     private fun update(debug: Boolean, version: String) {
         toast("Sprawdzam…")
@@ -401,6 +512,11 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val REQUEST_ENTITY = 20
+        private const val PART = "part"
+
+        /** null: spis działów. */
+        fun intent(context: Context, part: Part?): Intent =
+            Intent(context, SettingsActivity::class.java).putExtra(PART, part?.name)
 
         /** Przewijana treść z odstępem od pasków systemowych i klawiatury. */
         fun scroll(activity: Activity, content: View): View = ScrollView(activity).apply {
