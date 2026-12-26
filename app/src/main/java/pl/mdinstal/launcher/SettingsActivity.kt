@@ -197,6 +197,7 @@ class SettingsActivity : Activity() {
         section(column, "Własny ekran nad blokadą").apply {
             choice(this, "Pokazuj po włączeniu ekranu", { onOff(app.prefs.ownLock) }) { toggleLock() }
             choice(this, "Stan domu", { app.lockEntities().size.let { if (it == 0) "Nic" else "$it" } }) { pickLock() }
+            choice(this, "Powiadomienia", { if (Notices.allowed(context)) "Ikony i liczba" else "Wyłączone" }) { askNotices() }
             choice(this, "Podgląd", { "" }) { startActivity(LockActivity.intent(context)) }
             if (Navigation.isXiaomi) choice(this, "Zgody w HyperOS", {
                 when (LockScreen.allowed(context)) {
@@ -209,6 +210,20 @@ class SettingsActivity : Activity() {
         section(column, "Systemowa blokada").apply {
             choice(this, "Żywa tapeta z pogodą", { "" }) { WallpaperActivity.live(this@SettingsActivity) }
         }
+    }
+
+    private fun askNotices() {
+        if (Notices.allowed(this)) {
+            Notices.openPermission(this)
+            return
+        }
+        Sheet.message(
+            this, "Powiadomienia na blokadzie",
+            "Launcher pokaże ikony aplikacji i liczbę powiadomień, bez treści. Android daje jednak dostęp do całych " +
+                "powiadomień; launcher zapamiętuje z nich tylko nazwę aplikacji i liczbę.\n\nJeśli przełącznik jest " +
+                "zablokowany, wejdź w informacje o aplikacji HA Launcher i w menu ⋮ zezwól na ustawienia z ograniczeniami.",
+            "Otwórz zgodę",
+        ) { Notices.openPermission(this) }
     }
 
     private fun toggleLock() {

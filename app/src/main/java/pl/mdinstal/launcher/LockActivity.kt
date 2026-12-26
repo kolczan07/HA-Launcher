@@ -42,6 +42,9 @@ class LockActivity : Activity() {
     private lateinit var nowText: TextView
     private lateinit var days: LinearLayout
     private lateinit var music: FrameLayout
+    private lateinit var notices: LinearLayout
+    private var shownNotices: List<Notices.Notice> = emptyList()
+    private var after: (() -> Unit)? = null
     private var tiles: List<Tile> = emptyList()
     private var player: Tile? = null
     private var shownDays: List<Day>? = null
@@ -55,11 +58,12 @@ class LockActivity : Activity() {
     }
 
     private val onForecast: () -> Unit = { update() }
+    private val onNotices: () -> Unit = { showNotices() }
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
             // Odblokowanie odciskiem kończy ten ekran bez przesuwania
-            Intent.ACTION_USER_PRESENT -> finish()
+            Intent.ACTION_USER_PRESENT -> close()
             Intent.ACTION_SCREEN_ON -> wake()
             else -> sleep()
         }
@@ -80,6 +84,11 @@ class LockActivity : Activity() {
             addView(clock("HH:mm", 88f).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) })
             addView(clock("EEEE, d MMMM", 18f))
             addView(weather(), Ui.wide(context, 14))
+            notices = Ui.row(context).apply {
+                gravity = Gravity.CENTER
+                visibility = View.GONE
+            }
+            addView(notices, Ui.wide(context, 20))
             addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
             music = FrameLayout(context)
             addView(music, Ui.wide(context, 0, Ui.dp(context, 150)))
@@ -182,6 +191,8 @@ class LockActivity : Activity() {
         app.ha.addListener(onStatus)
         app.entities.addListener(onEntities)
         app.weather.onReady = onForecast
+        Notices.onChange = onNotices
+        showNotices()
         app.entities.watch(WATCH, app.lockEntities().toSet() + setOfNotNull(app.weatherId()))
         app.hold()
         if (app.ha.status == HaClient.Status.ONLINE) app.music.load { if (!isDestroyed) update() }
@@ -195,6 +206,7 @@ class LockActivity : Activity() {
         holding = false
         app.ha.removeListener(onStatus)
         app.entities.removeListener(onEntities)
+        if (Notices.onChange === onNotices) Notices.onChange = null
         // Pulpit mógł już przejąć powiadomienia o prognozie
         if (app.weather.onReady === onForecast) app.weather.onReady = {}
         app.entities.watch(WATCH, emptySet())
@@ -246,6 +258,41 @@ class LockActivity : Activity() {
         addView(shadow(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 13f, Color.WHITE)))
     }
 
+    // Powiadomienia
+
+    private fun showNotices() {
+        val list = Notices.list
+        if (list == shownNotices && notices.childCount > 0) return
+        shownNotices = list
+        notices.removeAllViews()
+        list.take(ICONS).forEach { notices.addView(notice(it)) }
+        if (list.size > ICONS) notices.addView(shadow(Ui.text(this, "+${list.size - ICONS}", 15f, Color.WHITE)).apply {
+            setPadding(Ui.dp(context, 6), 0, 0, 0)
+        })
+        notices.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** Ikona z liczbą; dotknięcie otwiera aplikację dopiero po odblokowaniu telefonu. */
+    private fun notice(item: Notices.Notice): View = FrameLayout(this).apply {
+        val found = app.apps.all.firstOrNull { it.component.packageName == item.pack && it.user == item.user }
+            ?: app.apps.all.firstOrNull { it.component.packageName == item.pack }
+        val picture = found?.icon ?: runCatching { packageManager.getApplicationIcon(item.pack) }.getOrNull()
+        val size = Ui.dp(context, 38)
+        val edge = Ui.dp(context, 5)
+        addView(ImageView(context).apply {
+            if (picture != null) setImageDrawable(picture) else setImageResource(R.drawable.ic_apps)
+        }, FrameLayout.LayoutParams(size, size).apply { setMargins(edge, edge, edge, edge) })
+        if (item.count > 1) addView(Ui.text(context, if (item.count > 99) "99+" else "${item.count}", 11f, Ui.ON_ACCENT).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            minWidth = Ui.dp(context, 18)
+            setPadding(Ui.dp(context, 4), 0, Ui.dp(context, 4), 0)
+            background = Ui.round(context, Ui.ACCENT, 9)
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, Ui.dp(context, 18), Gravity.TOP or Gravity.END))
+        contentDescription = "${found?.label ?: item.pack}, powiadomienia: ${item.count}"
+        if (found != null) setOnClickListener { leave { app.apps.open(found) } }
+    }
+
     // Odblokowanie
 
     private val spring = Spring(::place) {}
@@ -256,9 +303,11 @@ class LockActivity : Activity() {
         panel.alpha = (1 - value * 1.3f).coerceIn(0f, 1f)
     }
 
-    private fun leave() {
+    /** [then]: co zrobić po odblokowaniu. */
+    private fun leave(then: (() -> Unit)? = null) {
         if (leaving) return
         leaving = true
+        after = then
         spring.go(1f, 24f)
         val guard = getSystemService(KeyguardManager::class.java)
         if (!guard.isKeyguardLocked) {
@@ -273,6 +322,8 @@ class LockActivity : Activity() {
     }
 
     private fun close() {
+        after?.let { runCatching(it).onFailure { error -> AppLog.add("Blokada: $error") } }
+        after = null
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, android.R.anim.fade_out)
@@ -280,6 +331,7 @@ class LockActivity : Activity() {
 
     private fun stay() {
         leaving = false
+        after = null
         spring.go(0f, 20f)
     }
 
@@ -332,6 +384,7 @@ class LockActivity : Activity() {
 
     companion object {
         private const val WATCH = "blokada"
+        private const val ICONS = 7
 
         fun intent(context: Context): Intent = Intent(context, LockActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
