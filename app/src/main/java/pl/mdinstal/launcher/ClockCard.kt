@@ -183,12 +183,14 @@ object ClockCard {
     private fun day(context: Context, day: Day): View = Ui.column(context).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         val size = Ui.dp(context, 24)
-        addView(Ui.text(context, name(day, full = false), 12f, 0xD9FFFFFF.toInt()))
+        addView(Ui.text(context, name(day, full = false), 12f, 0xD9FFFFFF.toInt()).apply { gravity = Gravity.CENTER })
         addView(picture(context, day.condition, Color.WHITE), LinearLayout.LayoutParams(size, size).apply {
             topMargin = Ui.dp(context, 3)
             bottomMargin = Ui.dp(context, 3)
         })
-        addView(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 12f, Color.WHITE))
+        addView(Ui.text(context, "${Weather.degrees(day.high)} / ${Weather.degrees(day.low)}", 12f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+        })
         contentDescription = "${name(day, full = true)}: ${Weather.title(day.condition)}, " +
             "od ${Weather.degrees(day.low)} do ${Weather.degrees(day.high)}"
     }

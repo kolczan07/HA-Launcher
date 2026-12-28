@@ -18,9 +18,25 @@ import android.service.notification.StatusBarNotification
 class Notices : NotificationListenerService() {
     data class Notice(val pack: String, val user: UserHandle, val count: Int)
 
-    override fun onListenerConnected() = publish()
+    override fun onListenerConnected() {
+        instance = this
+        publish()
+    }
 
-    override fun onListenerDisconnected() = set(emptyList())
+    override fun onListenerDisconnected() = lost()
+
+    override fun onDestroy() {
+        lost()
+        super.onDestroy()
+    }
+
+    /** Bez połączenia z systemem nie wiadomo, co jest odczytane, więc lepiej nie pokazywać nic niż stare ikony. */
+    private fun lost() {
+        // Nowsza, działająca usługa ma pierwszeństwo przed zamykaną starą
+        if (instance != null && instance !== this) return
+        instance = null
+        set(emptyList())
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
 
@@ -29,7 +45,14 @@ class Notices : NotificationListenerService() {
     override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = publish()
 
     private fun publish() {
-        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val active = runCatching { activeNotifications }
+            .onFailure { AppLog.add("Powiadomienia: ${it.javaClass.simpleName}") }.getOrNull()
+        if (active == null) {
+            // System zerwał połączenie bez uprzedzenia; HyperOS robi tak przy oszczędzaniu baterii
+            lost()
+            rebind(this)
+            return
+        }
         val ranks = runCatching { currentRanking }.getOrNull()
         // Najnowsze aplikacje na początku
         val shown = active.filter { visible(it, ranks) }.sortedByDescending { it.postTime }
@@ -52,6 +75,35 @@ class Notices : NotificationListenerService() {
     companion object {
         var list: List<Notice> = emptyList()
             private set
+
+        private var instance: Notices? = null
+
+        /** Pyta system o bieżący stan; o części zmian przy zgaszonym ekranie telefon potrafi nie powiadomić. */
+        fun refresh(context: Context) {
+            val service = instance
+            if (service != null) service.publish() else rebind(context)
+        }
+
+        private fun rebind(context: Context) {
+            if (!allowed(context)) return
+            runCatching { requestRebind(component(context)) }
+                .onFailure { AppLog.add("Powiadomienia: ${it.javaClass.simpleName}") }
+        }
+
+        /** Do dziennika: co system uważa za aktywne. Bez tytułów, treści i nazw rozmów. */
+        fun report(context: Context): String {
+            if (!allowed(context)) return "Powiadomienia: brak dostępu"
+            val service = instance ?: return "Powiadomienia: usługa niepołączona"
+            val active = runCatching { service.activeNotifications }.getOrNull() ?: return "Powiadomienia: brak odpowiedzi"
+            val ranks = runCatching { service.currentRanking }.getOrNull()
+            val now = System.currentTimeMillis()
+            return active.filter { service.visible(it, ranks) }.joinToString("\n", "Powiadomienia na blokadzie:\n") {
+                val rank = Ranking()
+                val known = ranks?.getRanking(it.key, rank) == true
+                "${it.packageName}, ważność ${if (known) rank.importance else "?"}, " +
+                    "rodzaj ${it.notification.category ?: "brak"}, sprzed ${(now - it.postTime) / 60_000} min"
+            }
+        }
 
         /** Ustawia widoczny ekran blokady; wywoływane na wątku głównym. */
         var onChange: (() -> Unit)? = null

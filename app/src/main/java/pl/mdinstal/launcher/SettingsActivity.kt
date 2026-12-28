@@ -567,7 +567,7 @@ class SettingsActivity : Activity() {
 
     private fun log() {
         val crash = app.prefs.lastCrash
-        val text = AppLog.dump() + if (crash.isEmpty()) "" else "\n\nOstatnia awaria:\n$crash"
+        val text = Notices.report(this) + "\n\n" + AppLog.dump() + if (crash.isEmpty()) "" else "\n\nOstatnia awaria:\n$crash"
         Sheet.message(this, "Dziennik", text.ifEmpty { "Pusto" }, "Udostępnij") {
             startActivity(
                 Intent.createChooser(

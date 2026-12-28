@@ -109,6 +109,8 @@ class LockActivity : Activity() {
     }
 
     private fun shadow(view: TextView) = view.apply {
+        // W kolumnie napis zajmuje całą szerokość, więc sam musi się wyśrodkować
+        gravity = Gravity.CENTER
         includeFontPadding = false
         setShadowLayer(14f, 0f, 2f, 0x73000000)
     }
@@ -192,6 +194,7 @@ class LockActivity : Activity() {
         app.entities.addListener(onEntities)
         app.weather.onReady = onForecast
         Notices.onChange = onNotices
+        Notices.refresh(this)
         showNotices()
         app.entities.watch(WATCH, app.lockEntities().toSet() + setOfNotNull(app.weatherId()))
         app.hold()
